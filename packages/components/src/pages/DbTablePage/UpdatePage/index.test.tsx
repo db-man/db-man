@@ -27,8 +27,8 @@ function makeGithubDbV2(overrides: Record<string, unknown> = {}) {
       sha: 'table-sha',
     }),
     getRow: jest.fn().mockResolvedValue({
-      content: { userId: 'u1', name: 'Alice' },
-      sha: 'record-sha',
+      row: { userId: 'u1', name: 'Alice' },
+      rev: 'record-rev',
     }),
     updateTableFile: jest.fn().mockResolvedValue({ commit }),
     updateRow: jest.fn().mockResolvedValue({ commit }),
@@ -150,13 +150,15 @@ describe('UpdatePage', () => {
     await waitFor(() => {
       expect(githubDbV2.updateRow).toHaveBeenCalled();
     });
-    const [dbName, tableName, primaryKey, record, recordFileSha] =
+    // GithubDbV2.updateRow(dbName, tableName, primaryKeyVal, row, rev) — the
+    // third argument is the primary key VALUE, not its column name.
+    const [dbName, tableName, primaryKeyVal, record, rev] =
       githubDbV2.updateRow.mock.calls[0];
-    expect([dbName, tableName, primaryKey, recordFileSha]).toEqual([
+    expect([dbName, tableName, primaryKeyVal, rev]).toEqual([
       'iam',
       'users',
-      'userId',
-      'record-sha',
+      'u1',
+      'record-rev',
     ]);
     expect(record).toMatchObject({ userId: 'u1', name: 'Alice2' });
     expect(record.updatedAt).toEqual(expect.any(String));
@@ -180,7 +182,7 @@ describe('UpdatePage', () => {
         'iam',
         'users',
         'u1',
-        'record-sha',
+        'record-rev',
       );
     });
     expect(await screen.findByText('Record deleted.')).toBeInTheDocument();
