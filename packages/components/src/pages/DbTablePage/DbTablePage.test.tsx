@@ -15,7 +15,7 @@ import DbTablePage from './DbTablePage';
  * time. The `mock*` name prefix is required by jest for variables referenced
  * inside a `jest.mock` factory.
  */
-const mockGetDbTablesSchema = jest.fn();
+const mockGetDbTablesSchemaV2 = jest.fn();
 const mockGetTableRows = jest.fn();
 
 jest.mock('@db-man/github', () => {
@@ -26,7 +26,7 @@ jest.mock('@db-man/github', () => {
   return {
     ...actual,
     GithubDbV2: class GithubDbV2Mock {
-      getDbTablesSchema = mockGetDbTablesSchema;
+      getDbTablesSchemaV2 = mockGetDbTablesSchemaV2;
       getTableRows = mockGetTableRows;
       // NavBar renders GitHub links while the page shell renders. These are not
       // asserted on, but they must exist or the shell throws.
@@ -72,8 +72,10 @@ const renderPage = (props: {
 
 describe('DbTablePage', () => {
   beforeEach(() => {
-    mockGetDbTablesSchema.mockReset();
-    mockGetDbTablesSchema.mockResolvedValue(undefined);
+    mockGetDbTablesSchemaV2.mockReset();
+    // `obj: undefined` simulates "no online schema" — the component skips the
+    // comparison when obj is falsy, same as the old getDbTablesSchema path.
+    mockGetDbTablesSchemaV2.mockResolvedValue({ obj: undefined });
     mockGetTableRows.mockReset();
     mockGetTableRows.mockResolvedValue({ content: [] });
 
@@ -120,10 +122,13 @@ describe('DbTablePage', () => {
   });
 
   it('warns when the offline and online db schemas differ', async () => {
-    mockGetDbTablesSchema.mockResolvedValue({
-      name: 'iam',
-      description: 'Changed on GitHub',
-      tables: [],
+    mockGetDbTablesSchemaV2.mockResolvedValue({
+      obj: {
+        name: 'iam',
+        description: 'Changed on GitHub',
+        tables: [],
+      },
+      sha: 'fake-sha',
     });
 
     renderPage({ dbName: 'iam', tableName: 'users', action: 'list' });

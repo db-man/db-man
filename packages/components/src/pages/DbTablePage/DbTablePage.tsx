@@ -74,9 +74,9 @@ const DbTablePage = (props: {
     const offlineDbSchema = JSON.parse(
       localStorage.getItem(constants.LS_KEY_DBS_SCHEMA) || '{}',
     )[props.dbName || ''];
-    const onlineDbSchema = await githubDbV2Ref.current.getDbTablesSchema(
-      props.dbName,
-    );
+    // getDbTablesSchemaV2 returns { obj, sha }; only obj is needed here (read-only).
+    const { obj: onlineDbSchema } =
+      await githubDbV2Ref.current.getDbTablesSchemaV2(props.dbName);
 
     if (offlineDbSchema && onlineDbSchema) {
       const offlineDbSchemaStr = JSON.stringify(offlineDbSchema);
