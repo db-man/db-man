@@ -74,20 +74,9 @@ const resolveSchema = (
     content: { repoPath: 'dbs', dbModes: 'split-table' },
     sha: 'sha0',
   });
-  githubV2.listDir.mockResolvedValue([
-    {
-      name: 'iam',
-      type: 'dir',
-      size: 0,
-      path: 'dbs/iam',
-      sha: 'sha1',
-      url: '',
-      git_url: null,
-      html_url: null,
-      download_url: null,
-      _links: { self: '', git: '', html: '' },
-    },
-  ]);
+  // `FileOrDir` is just `{ name }` — listDir is the consumer-facing shape,
+  // the raw GitHub dir-entry fields stay inside the library.
+  githubV2.listDir.mockResolvedValue([{ name: 'iam' }]);
   githubV2.getFileContentAndSha.mockResolvedValue({
     content: db,
     sha: 'sha1',
@@ -163,7 +152,11 @@ describe('reloadDbsSchemaAsync', () => {
   it('should stop when dbs.json carries no dbModes', async () => {
     const githubV2 = makeGithubV2();
     githubV2.getDbsCfg.mockResolvedValue({
-      content: { repoPath: 'dbs' },
+      // dbs.json is user-editable, so dbModes can be missing at runtime even
+      // though DbsCfgType requires it — this test pins that defensive path.
+      content: {
+        repoPath: 'dbs',
+      } as unknown as types.DbsCfgContentAndShaType['content'],
       sha: 'sha0',
     });
 
@@ -289,7 +282,7 @@ describe('reloadDbsSchemaAsync', () => {
       resolveSchema(githubV2, {
         ...dbSchema,
         // No `columns` field at all — an empty array would not trigger the bug.
-        tables: [{ name: 'users' } as typeof table],
+        tables: [{ name: 'users' } as types.DbTable],
       });
 
       await expect(
