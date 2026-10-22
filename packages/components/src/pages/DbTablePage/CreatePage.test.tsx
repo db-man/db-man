@@ -31,6 +31,7 @@ function makeGithubDbV2(overrides: Record<string, unknown> = {}) {
     getTableRows: jest.fn().mockResolvedValue({ content: [], sha: 'sha-1' }),
     updateTableFile: jest.fn().mockResolvedValue({ commit }),
     updateRow: jest.fn().mockResolvedValue({ commit }),
+    insertRow: jest.fn().mockResolvedValue({ commit }),
     getTableDataUrl: () =>
       'https://github.com/db-man/db.test/blob/main/dbs/iam/users.data.json',
     ...overrides,
@@ -138,15 +139,17 @@ describe('CreatePage', () => {
     fireEvent.change(fieldInput(0), { target: { value: 'u1' } });
     fireEvent.click(saveButton());
 
+    // GithubDbV2.insertRow(dbName, tableName, row) creates the record file.
     await waitFor(() => {
-      expect(githubDbV2.updateRow).toHaveBeenCalled();
+      expect(githubDbV2.insertRow).toHaveBeenCalled();
     });
-    const [dbName, tableName, primaryKey, record, recordFileSha] =
-      githubDbV2.updateRow.mock.calls[0];
-    expect([dbName, tableName, primaryKey]).toEqual(['iam', 'users', 'userId']);
+    const [dbName, tableName, record] = githubDbV2.insertRow.mock.calls[0];
+    expect([dbName, tableName]).toEqual(['iam', 'users']);
     expect(record).toMatchObject({ userId: 'u1' });
-    expect(recordFileSha).toBeNull();
+    expect(record.createdAt).toEqual(expect.any(String));
+    expect(record.updatedAt).toEqual(record.createdAt);
     expect(githubDbV2.updateTableFile).not.toHaveBeenCalled();
+    expect(githubDbV2.updateRow).not.toHaveBeenCalled();
   });
 
   it('blocks the save and warns when the primary key already exists', async () => {

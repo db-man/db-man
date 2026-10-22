@@ -74,7 +74,7 @@ const resolveSchema = (
     content: { repoPath: 'dbs', dbModes: 'split-table' },
     sha: 'sha0',
   });
-  githubV2.getRawContentByPath.mockResolvedValue([
+  githubV2.listDir.mockResolvedValue([
     {
       name: 'iam',
       type: 'dir',
@@ -142,7 +142,7 @@ describe('reloadDbsSchemaAsync', () => {
     expect(errMsgMock).toHaveBeenCalledWith(
       expect.stringContaining('Failed to get dbs.json! Reason: boom'),
     );
-    expect(githubV2.getRawContentByPath).not.toHaveBeenCalled();
+    expect(githubV2.listDir).not.toHaveBeenCalled();
     expect(localStorage.getItem(constants.LS_KEY_GITHUB_REPO_PATH)).toBeNull();
   });
 
@@ -156,21 +156,21 @@ describe('reloadDbsSchemaAsync', () => {
     await reloadDbsSchemaAsync('tok', 'owner', 'repo', makeMessageApi());
 
     expect(errMsgMock).toHaveBeenCalledWith('Repo path not found in dbs.json!');
-    expect(githubV2.getRawContentByPath).not.toHaveBeenCalled();
+    expect(githubV2.listDir).not.toHaveBeenCalled();
     expect(localStorage.getItem(constants.LS_KEY_GITHUB_REPO_MODES)).toBeNull();
   });
 
   it('should stop when dbs.json carries no dbModes', async () => {
     const githubV2 = makeGithubV2();
     githubV2.getDbsCfg.mockResolvedValue({
-      content: { repoPath: 'dbs', dbModes: 'normal' },
+      content: { repoPath: 'dbs' },
       sha: 'sha0',
     });
 
     await reloadDbsSchemaAsync('tok', 'owner', 'repo', makeMessageApi());
 
     expect(errMsgMock).toHaveBeenCalledWith('DB modes not found in dbs.json!');
-    expect(githubV2.getRawContentByPath).not.toHaveBeenCalled();
+    expect(githubV2.listDir).not.toHaveBeenCalled();
     expect(localStorage.getItem(constants.LS_KEY_DBS_SCHEMA)).toBeNull();
   });
 
@@ -181,7 +181,7 @@ describe('reloadDbsSchemaAsync', () => {
 
     await reloadDbsSchemaAsync('tok', 'owner', 'repo', messageApi);
 
-    expect(githubV2.getRawContentByPath).toHaveBeenCalledWith('dbs');
+    expect(githubV2.listDir).toHaveBeenCalledWith('dbs');
     expect(githubV2.getFileContentAndSha).toHaveBeenCalledWith(
       'dbs/iam/dbcfg.json',
     );
@@ -288,7 +288,8 @@ describe('reloadDbsSchemaAsync', () => {
       const githubV2 = makeGithubV2();
       resolveSchema(githubV2, {
         ...dbSchema,
-        tables: [{ name: 'users', columns: [] }],
+        // No `columns` field at all — an empty array would not trigger the bug.
+        tables: [{ name: 'users' } as typeof table],
       });
 
       await expect(
