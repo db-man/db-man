@@ -2,7 +2,9 @@
 
 - Date: 2026-11-17
 - Scope: `packages/components` only. **No change to `packages/github`**, so `./rebuild_github.sh` is **not** needed
-- Status: **not started**
+- Status: **Stages 1 / 2 / 3 all done** (2026-11-17, not committed). Measured: 47 suites / 363 cases green;
+  `tsc --noEmit --declaration false --declarationMap false --emitDeclarationOnly false` exit 0;
+  `eslint src/components/CommitConfirm` exit 0. Deviations and the file list are in §11
 - Approval: approved 2026-11-17
 - Line-number baseline: the working tree at 2026-11-17 22:59 (in `packages/components` tests sit next to the source, so any edit drifts these numbers — re-check with `grep -nE` before quoting a line)
 - Where: `pages/DbTablePage/UpdatePage/index.tsx`, `pages/TableManagement/TableManagementContainer.tsx`
@@ -136,6 +138,8 @@ Behaviour rules:
 
 New file `packages/components/src/components/CommitConfirm/useCommitGuard.ts`:
 
+> **2026-11-17 amendment: the file is `useCommitGuard.tsx`.** The `modal` the hook returns is JSX, and under a `.ts` extension Babel reads `<>` as an empty type-parameter list and fails with `Type parameter list cannot be empty`. Nothing else in the contract changes.
+
 ```ts
 const { guard, modal, isConfirming } = useCommitGuard();
 
@@ -195,6 +199,8 @@ The page layer passes `loading || isConfirming` down, so a second click during t
 - #3: after `:159` (once `record` is built), before `updateRow` at `:160`
 - #4: after `:195` (once the `recordFileSha` null check is done), before `setLoading('Deleting record file...')` at `:197`
 
+> **2026-11-17 amendment, #3 only: the gate sits *before* `setLoading`, outside the `try`.** Built inside the `try`, a cancelled dialog would have to remember to `setLoading('')` on the way out, and forgetting it leaves the Save button spinning forever; outside, there is nothing to undo. The payload is therefore built before the question is asked, which also means the `updatedAt` shown in the dialog is exactly the one that gets written. The local variable was renamed `record` → `nextRecord` because `record` is already the state holding the row as read. Referencing `record` as `baseline` is required — that is the whole point of the diff.
+
 `currentId()` returns `utils.getUrlParams()[primaryKey]`, typed `string`; `getRowPath`'s third parameter is `PrimaryKeyVal = string | number` (`packages/github/src/types.ts:190`), so passing `currentId()` straight through is valid and it **need not** be parsed into a number.
 
 Item 1's `baseline` must be the **`dbSchema` state obtained when the page loaded**, not a fresh read of the remote — a re-read costs an extra request and may already be a different copy from the one the user saw when they hit submit.
@@ -229,7 +235,7 @@ Assert with `toEqual` against the entire `PayloadDiff`, not merely on lengths.
 
 All three categories render when all three are present; with `removed > 0` and the box unticked `Confirm & commit` is disabled and clickable once ticked; with only `warning` and no `diff`, the diff block does not render.
 
-### 6.4 `useCommitGuard.test.tsx` (2 cases)
+### 6.4 `useCommitGuard.test.tsx` (4 cases)
 
 `onConfirm` → resolves `true`, `onCancel` → resolves `false`; `isConfirming` flips with it; the empty-diff path gets its own case (asserting no dialog and a `false` resolution).
 
@@ -324,3 +330,41 @@ Not verified (written here so it is not mistaken for verified):
 - **`useCommitGuard`'s discard-on-concurrency behaviour** (§4.2 rule 4) has no prototype to test against; it is a design convention, and Stage 2 must pin it with a unit test
 - **The actual cost of a whole-table diff** was not measured (no ten-thousand-row fixture). §7's third row gives an order of magnitude, not a measurement; if Stage 3 shows lag, measure first, then optimise
 - **The real content of the live `split-table-db` `dbcfg.json`** (`db_files_dir/iam/dbcfg.json`) was not read for this plan; every related description is quoted from `docs/plans/2026-11-17-table-management-save-drops-column-keys.md` §4
+
+## 11. Implementation record (2026-11-17)
+
+**Added (7 files)**
+
+| File | What |
+| --- | --- |
+| `components/CommitConfirm/helpers.ts` | `diffPayload`, `isDiffEmpty`, `DiffEntry` / `PayloadDiff` / `DiffOptions` |
+| `components/CommitConfirm/helpers.test.ts` | 17 cases |
+| `components/CommitConfirm/index.tsx` | the dialog: path, three sections, deletion gate, acknowledgement box |
+| `components/CommitConfirm/index.test.tsx` | 3 cases |
+| `components/CommitConfirm/useCommitGuard.tsx` | the hook (see §4.2 amendment for the extension) |
+| `components/CommitConfirm/useCommitGuard.test.tsx` | 4 cases, including the supersede path |
+| `pages/TableManagement/TableManagementContainer.test.tsx` | the smoke test from §6.5 |
+
+**Changed (3 files)**
+
+- `pages/TableManagement/TableManagementContainer.tsx` — the gate, `{modal}`, `isLoading || isConfirming`. `githubDbV2?.updateDatabaseSchema` became `githubDbV2.updateDatabaseSchema` behind an early return: the gate needs a non-null instance for `getDbConfigPath`, and the old `?.` would have silently written nothing
+- `pages/DbTablePage/UpdatePage/index.tsx` — three gates, `{modal}`, `loading={!!loading || isConfirming}`
+- `pages/DbTablePage/UpdatePage/index.test.tsx` — five existing cases now walk through the dialog; `getTableDataPath` / `getRowPath` added to the mock; the "save fails" case now edits a field first, because an untouched form yields an empty diff and no dialog (the gate doing its job, not a regression)
+
+**Deviations from §3–§5**
+
+1. `arrayKey` alignment uses a `Map` over `String(value)` instead of calling `isSamePrimaryKey` per pair. Same rule (`String(a) === String(b)`, `null` / `undefined` matching nothing), but `isSamePrimaryKey` compares two values, so pairing n rows with it is O(n²) — 10⁴ rows would be 10⁸ comparisons, not the "tens of milliseconds" §7 promises. §7's claim only holds because of this substitution
+2. The acknowledgement checkbox carries an `aria-label`, because the Table Management page's editable table renders its own checkboxes and a bare `getByRole('checkbox')` matches several
+3. `formatValue` prints strings bare (`foo → bar`, not `"foo" → "bar"`); an empty string prints as `""` so a blank value is not invisible
+
+**Known gap left in place:** the delete flow now asks twice — `EditorBody`'s `Popconfirm` ("Are you sure to delete?") and then the gate. Dropping the first means editing `EditorBody`, which §9 forbids; merging the two layers is a separate small change.
+
+**Acceptance, measured**
+
+```sh
+(cd packages/components && CI=true npx react-scripts test --watchAll=false)          # 47 suites / 363 cases
+(cd packages/components && npx tsc --noEmit --declaration false --declarationMap false --emitDeclarationOnly false)
+(cd packages/components && npx eslint src/components/CommitConfirm --ext .ts,.tsx)
+```
+
+All three exit 0. Nothing was committed.

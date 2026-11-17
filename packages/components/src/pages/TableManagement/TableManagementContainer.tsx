@@ -4,6 +4,7 @@ import { types } from '@db-man/github';
 import { message, Typography } from 'antd';
 import CommitSuccessMessage from '../../components/CommitSuccessMessage';
 import CommonPageContext from '../../contexts/commonPage';
+import { useCommitGuard } from '../../components/CommitConfirm/useCommitGuard';
 
 import TableManagementEditableTable from './TableManagementEditableTable';
 
@@ -18,6 +19,7 @@ const TableManagementContainer = ({
   tableName: string;
 }) => {
   const [messageApi, contextHolder] = message.useMessage();
+  const { guard, modal, isConfirming } = useCommitGuard();
   const { githubDbV2 } = useContext(CommonPageContext);
 
   const [dbSchema, setDbSchema] = useState<types.DatabaseSchema | null>(null);
@@ -58,7 +60,12 @@ const TableManagementContainer = ({
     );
   }
 
-  const handleUpdateTableSchema = (tableSchema: types.DbTable) => {
+  const handleUpdateTableSchema = async (tableSchema: types.DbTable) => {
+    if (!githubDbV2) {
+      messageApi.error('GitHub connection is not ready');
+      return;
+    }
+
     const newDbSchema = {
       ...dbSchema,
       // update a specific table schema in database schema
@@ -67,9 +74,21 @@ const TableManagementContainer = ({
       ),
     };
 
+    // A click on "Save columns" writes `dbcfg.json` straight to the default
+    // branch, so show what is about to change first.
+    const confirmed = await guard({
+      title: 'Save table schema',
+      targetPath: githubDbV2.getDbConfigPath(dbName),
+      baseline: dbSchema,
+      next: newDbSchema,
+    });
+    if (!confirmed) {
+      return;
+    }
+
     setIsLoading(true);
     githubDbV2
-      ?.updateDatabaseSchema(newDbSchema, databaseSchemaSha)
+      .updateDatabaseSchema(newDbSchema, databaseSchemaSha)
       .then(({ commit }) => {
         messageApi.success(
           <CommitSuccessMessage
@@ -91,11 +110,12 @@ const TableManagementContainer = ({
   return (
     <>
       {contextHolder}
+      {modal}
       <Title level={2}>Table Schema Management</Title>
       <div>Table Name: {defaultTableSchema.name}</div>
       <div>Table Description: {defaultTableSchema.description}</div>
       <TableManagementEditableTable
-        isLoading={isLoading}
+        isLoading={isLoading || isConfirming}
         defaultTableSchema={defaultTableSchema}
         onUpdateTableSchema={handleUpdateTableSchema}
       />

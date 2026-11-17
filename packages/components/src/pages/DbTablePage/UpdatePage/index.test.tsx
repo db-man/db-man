@@ -33,6 +33,15 @@ function makeGithubDbV2(overrides: Record<string, unknown> = {}) {
     updateTableFile: jest.fn().mockResolvedValue({ commit }),
     updateRow: jest.fn().mockResolvedValue({ commit }),
     deleteRow: jest.fn().mockResolvedValue({ commit }),
+    // Read by the confirmation gate, which names the file it is about to write.
+    getTableDataPath: jest.fn(
+      (dbName: string, tableName: string) =>
+        `dbs/${dbName}/${tableName}.data.json`,
+    ),
+    getRowPath: jest.fn(
+      (dbName: string, tableName: string, id: string) =>
+        `dbs/${dbName}/${tableName}/${id}.json`,
+    ),
     ...overrides,
   };
 }
@@ -79,6 +88,17 @@ function fieldInput(index: number) {
 
 const saveButton = () => screen.getByRole('button', { name: 'Save' });
 
+/**
+ * Every write now goes through the confirmation gate. Tests that mean "the user
+ * really saved" have to walk through it, which is the point: the write must not
+ * happen before this click.
+ */
+const confirmCommit = async () => {
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Confirm & commit' }),
+  );
+};
+
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
 });
@@ -120,6 +140,7 @@ describe('UpdatePage', () => {
 
     fireEvent.change(fieldInput(1), { target: { value: 'Alice2' } });
     fireEvent.click(saveButton());
+    await confirmCommit();
 
     await waitFor(() => {
       expect(githubDbV2.updateTableFile).toHaveBeenCalled();
@@ -146,6 +167,7 @@ describe('UpdatePage', () => {
 
     fireEvent.change(fieldInput(1), { target: { value: 'Alice2' } });
     fireEvent.click(saveButton());
+    await confirmCommit();
 
     await waitFor(() => {
       expect(githubDbV2.updateRow).toHaveBeenCalled();
@@ -176,6 +198,7 @@ describe('UpdatePage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     fireEvent.click(await screen.findByText('Yes'));
+    await confirmCommit();
 
     await waitFor(() => {
       expect(githubDbV2.deleteRow).toHaveBeenCalledWith(
@@ -244,6 +267,7 @@ describe('UpdatePage', () => {
 
     fireEvent.change(fieldInput(1), { target: { value: 'Alice2' } });
     fireEvent.click(saveButton());
+    await confirmCommit();
 
     await waitFor(() => {
       expect(githubDbV2.updateTableFile).toHaveBeenCalled();
@@ -297,7 +321,11 @@ describe('UpdatePage', () => {
       expect(fieldInput(0)).toHaveValue('u1');
     });
 
+    // A change is needed: an untouched form produces an empty diff, and the
+    // gate refuses to send that at all.
+    fireEvent.change(fieldInput(1), { target: { value: 'Alice2' } });
     fireEvent.click(saveButton());
+    await confirmCommit();
 
     expect(
       await screen.findByText(/Failed to update record file on server!/),

@@ -5,6 +5,7 @@ import { message, Spin, Skeleton } from 'antd';
 
 import SharedFeedbackAlert from '../../../components/SharedFeedbackAlert';
 import CommitSuccessMessage from '../../../components/CommitSuccessMessage';
+import { useCommitGuard } from '../../../components/CommitConfirm/useCommitGuard';
 import * as utils from '../../../utils';
 import { buildErrorMessage } from '../../../utils/errorMessage';
 import EditorBody from '../../../components/EditorBody';
@@ -14,6 +15,7 @@ import { RowType } from '../../../types/Data';
 
 const UpdatePage = () => {
   const [messageApi, contextHolder] = message.useMessage();
+  const { guard, modal, isConfirming } = useCommitGuard();
   const { primaryKey, appModes, dbName, tableName, githubDbV2 } =
     useContext(PageContext);
 
@@ -111,6 +113,19 @@ const UpdatePage = () => {
   const updateTableFileAsync = async (formValues: RowType) => {
     const newRows = getNewRows(formValues, [...rows], primaryKey, currentId());
 
+    // The whole table file goes to the default branch in one commit, so align
+    // the rows by primary key and let the user see the one row that changes.
+    const confirmed = await guard({
+      title: 'Update table file',
+      targetPath: githubDbV2!.getTableDataPath(dbName, tableName),
+      baseline: rows,
+      next: newRows,
+      options: { arrayKey: primaryKey },
+    });
+    if (!confirmed) {
+      return;
+    }
+
     setLoading('Updating table file...');
     setFeedback(null);
     try {
@@ -150,18 +165,31 @@ const UpdatePage = () => {
       return;
     }
 
+    // Build the payload before asking, so the dialog shows exactly what will be
+    // written — `updatedAt` included.
+    const nextRecord = {
+      ...formValues,
+      updatedAt: githubUtils.formatDate(new Date()),
+    };
+
+    const confirmed = await guard({
+      title: 'Update record file',
+      targetPath: githubDbV2!.getRowPath(dbName, tableName, currentId()),
+      baseline: record,
+      next: nextRecord,
+    });
+    if (!confirmed) {
+      return;
+    }
+
     setLoading('Updating record file...');
     setFeedback(null);
     try {
-      const record = {
-        ...formValues,
-        updatedAt: githubUtils.formatDate(new Date()),
-      };
       const { commit } = await githubDbV2!.updateRow(
         dbName,
         tableName,
         formValues[primaryKey],
-        record,
+        nextRecord,
         recordFileSha,
       );
 
@@ -191,6 +219,23 @@ const UpdatePage = () => {
         type: 'error',
         message: `Record file sha is null, cannot delete record file ${dbName}/${tableName}/${currentId()}`,
       });
+      return;
+    }
+
+    const recordPath = githubDbV2!.getRowPath(
+      dbName,
+      tableName,
+      formValues[primaryKey],
+    );
+
+    // The old confirmation said only "Are you sure to delete?" — not which
+    // record, not which file. This one does.
+    const confirmed = await guard({
+      title: 'Delete record file',
+      targetPath: recordPath,
+      warning: `This deletes ${recordPath} (${primaryKey}=${currentId()}).`,
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -303,7 +348,7 @@ const UpdatePage = () => {
       <EditorBody
         defaultValues={record}
         rows={rows}
-        loading={!!loading}
+        loading={!!loading || isConfirming}
         onSubmit={handleFormSubmit}
         onDelete={handleDelete}
       />
@@ -313,6 +358,7 @@ const UpdatePage = () => {
   return (
     <div className="update-page-body-component">
       {contextHolder}
+      {modal}
       <Skeleton loading={tips().length > 0}>
         {renderAlert()}
         {renderForm()}
