@@ -141,6 +141,21 @@ upgrade workflow.
 
 ## Boundaries
 
+- **No code before an approved plan.** A change that spans more than one package, alters a public
+  API, changes a data format or a file-name rule, adds a CLI command or a workflow step, or needs
+  more than one stage starts with a plan, following the location and lifecycle rules below — not
+  with an edit. Exempt, and they may go straight to the change: one-file fixes, docs-only edits,
+  dependency bumps, read-only investigation. Say in one line which exemption you are taking, so the
+  next reader can check the call.
+- **Approval is a field, not a feeling.** A new plan carries `- 批准：待批准`. While that line reads
+  that way the plan is a proposal: read it, ask, revise it — do not implement it. Only after the
+  user gives an explicit go-ahead (`开始` / `做吧` / `approved`) does the line become
+  `- 批准：已批准 YYYY-MM-DD`, and only then are the plan's own stages in scope — nothing beyond
+  them. A mode switch in the tool, a reply that could be read either way, or a plan you wrote
+  yourself is **not** approval.
+- **`- 状态：` is progress, never permission.** `已复现，待修`, `Stage 1 已完成` and their like
+  describe how far the work has got; they say nothing about whether you may start. Two fields, two
+  meanings — do not collapse them, and never back-fill an approval into the status line.
 - Plans live in `docs/plans/YYYY-MM-DD-<topic>.md`. **Each plan belongs to its task: read others
   freely, but do not edit or merge someone else's** — add your own file instead.
 - **A live plan is a work order; a finished one is a record.** While stages remain, keep the plan
