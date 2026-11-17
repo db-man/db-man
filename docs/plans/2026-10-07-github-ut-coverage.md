@@ -1,87 +1,87 @@
-# packages/github 单元测试补强计划
+# packages/github unit test hardening plan
 
-- 日期：2026-10-07
-- 范围：`packages/github`（`@db-man/github`）
-- 状态：**Stage 0 / 1 / 2 / 3 / 4 已完成并推送**（提交 `85cb21d`，CI 两个工作流均 success）；
-  **Stage 5（覆盖率闸门）待定**，见本文件 §4 Stage 5 与 §9.2 的修正说明
-- 完成情况：用例 9 → 72；`Github.ts` 语句 28.4% → 96.29%，`GithubDb.ts` 36.0% → 98.66%，
-  `utils.ts` 61.5% → 100%，包整体 42.26% → 97.42%（分支 95.18% / 函数 98.18%）
-- 遗留缺陷：「`DeleteFileType.message` 必填但够不到默认值」「`getRecordFileContentAndSha` 的
-  `primaryKeyVal` 声明为 `string` 而领域上可为数字」两条已移出本计划，前者登记在 `TODO.md`，
-  后者由 **`docs/plans/2026-10-09-primary-key-val-type.md`** 处理
-- 姊妹计划：`docs/plans/2026-10-07-components-ut-coverage.md`（components 侧，数字与口径各自独立）
+- Date: 2026-10-07
+- Scope: `packages/github` (`@db-man/github`)
+- Status: **Stage 0 / 1 / 2 / 3 / 4 done and pushed** (commit `85cb21d`, both CI workflows success);
+  **Stage 5 (coverage gate) pending**, see §4 Stage 5 and the correction note in §9.2 of this file
+- Completion: cases 9 → 72; `Github.ts` statements 28.4% → 96.29%, `GithubDb.ts` 36.0% → 98.66%,
+  `utils.ts` 61.5% → 100%, package overall 42.26% → 97.42% (branches 95.18% / functions 98.18%)
+- Outstanding defects: "`DeleteFileType.message` is required but the default value is unreachable" and
+  "`getRecordFileContentAndSha` declares `primaryKeyVal` as `string` when the domain allows a number" —
+  both moved out of this plan; the first is logged in `TODO.md`, the second by **`docs/plans/2026-10-09-primary-key-val-type.md`**
+- Sister plan: `docs/plans/2026-10-07-components-ut-coverage.md` (the components side; numbers and baseline are independent)
 
 ---
 
-## 0. 目标
+## 0. Goal
 
-把 `@db-man/github` 从「读了一半、写路径全裸」推到「写路径进 CI + 覆盖率不会回退」。
+Push `@db-man/github` from "half read, write paths completely bare" to "write paths in CI + coverage cannot regress".
 
-本包的一句话定位：**它是对外部 GitHub 接口做读写的薄封装**。所以风险不在「代码多不多」，而在「改文件/删文件/冲突重试这些会写坏用户数据的分支有没有网」。
+One-line positioning of this package: **it is a thin wrapper that reads and writes an external GitHub interface**. So the risk is not "how much code there is" but "whether the branches that corrupt user data — update file / delete file / conflict retry — have a net".
 
-当前实测水位（`cd packages/github && npx jest --coverage`，4 套件 / 9 用例全绿）：
+Current measured level (`cd packages/github && npx jest --coverage`, 4 suites / 9 cases all green):
 
-| 指标 | 数值 |
+| Metric | Value |
 |---|---|
-| 语句覆盖率 | **42.26%** |
-| 分支覆盖率 | 27.71% |
-| 函数覆盖率 | 38.18% |
-| 用例数 | 9 |
-| `src` 下非测试源文件 | 9 个（`Github.ts` 426 行、`GithubDb.ts` 420 行） |
+| Statement coverage | **42.26%** |
+| Branch coverage | 27.71% |
+| Function coverage | 38.18% |
+| Case count | 9 |
+| Non-test source files under `src` | 9 (`Github.ts` 426 lines, `GithubDb.ts` 420 lines) |
 
-按文件：
+By file:
 
-| 文件 | 语句 | 分支 | 函数命中 | 备注 |
+| File | Statements | Branches | Functions hit | Note |
 |---|---|---|---|---|
-| `Github.ts` | 28.4% | 15.6% | 8 / 19 | 只读了「按路径取内容」，**写路径 0** |
-| `GithubDb.ts` | 36.0% | 41.2% | 8 / 27 | 只测了「大表读」一条路径 |
-| `utils.ts` | 61.5% | 0% | 2 / 6 | 只测了 `formatDate` |
-| `octokit.ts` | 50% | — | 0 / 1 | 工厂函数 0 次调用（被 `jest.mock` 顶掉） |
-| `insightsUtils.ts` / `constants.ts` | 100% | 100% | — | 合格 |
-| `index.ts` / `types.ts` | 不进分母 | — | — | 无测试导入 |
+| `Github.ts` | 28.4% | 15.6% | 8 / 19 | only "fetch content by path" is read, **write paths 0** |
+| `GithubDb.ts` | 36.0% | 41.2% | 8 / 27 | only the "large table read" path is tested |
+| `utils.ts` | 61.5% | 0% | 2 / 6 | only `formatDate` is tested |
+| `octokit.ts` | 50% | — | 0 / 1 | factory function called 0 times (masked by `jest.mock`) |
+| `insightsUtils.ts` / `constants.ts` | 100% | 100% | — | fine |
+| `index.ts` / `types.ts` | not in the denominator | — | — | never imported by a test |
 
-**0 覆盖的生产函数**（不是分支漏测，是整个方法从没被调用过）：
+**0-coverage production functions** (not missed branches — the whole method has never been called):
 
-- `Github.ts`：`getBlob`、`getBlobContentAndSha`、`getFileContentAndSha`（**普通表的默认读路径**）、`getPlainTextByPath`、`updateFile`、`deleteFile`、`getDbsCfg`
-- `GithubDb.ts`：全部拼路径函数（9 个）、`getTableRows` 的**非大表分支**、`getTableInsights`、`getRecordFileContentAndSha`、`updateTableFile`、`updateRecordFile`、`createDatabaseSchema`、`updateDatabaseSchema`、`createTableSchema`、`getDbTablesSchemaAsync`、`getDbTablesSchemaV2Async`、`deleteRecordFile`
-- `utils.ts`：`validFilename`、`getRecordFileName`、`getInsightsFileName`
+- `Github.ts`: `getBlob`, `getBlobContentAndSha`, `getFileContentAndSha` (**the default read path for a normal table**), `getPlainTextByPath`, `updateFile`, `deleteFile`, `getDbsCfg`
+- `GithubDb.ts`: all path-joining functions (9), the **non-large-table branch** of `getTableRows`, `getTableInsights`, `getRecordFileContentAndSha`, `updateTableFile`, `updateRecordFile`, `createDatabaseSchema`, `updateDatabaseSchema`, `createTableSchema`, `getDbTablesSchemaAsync`, `getDbTablesSchemaV2Async`, `deleteRecordFile`
+- `utils.ts`: `validFilename`, `getRecordFileName`, `getInsightsFileName`
 
-**热度与覆盖倒挂**（`packages/components/src` 里的生产调用数）：`updateTableFile` 12 处、`updateRecordFile` 8 处、`getRecordFileContentAndSha` 6 处、`deleteRecordFile` 5 处 —— 全部 0 覆盖。
+**Popularity and coverage are inverted** (production call counts in `packages/components/src`): `updateTableFile` 12 sites, `updateRecordFile` 8 sites, `getRecordFileContentAndSha` 6 sites, `deleteRecordFile` 5 sites — all at 0 coverage.
 
 ---
 
-## 1. 根因（为什么写路径是 0%）
+## 1. Root cause (why the write paths are 0%)
 
-补之前先解释原因。这不是「忘了写测试」，是**测试脚手架在几个关键处是断的**。
+Explain the cause before fixing anything. This is not "we forgot to write tests", it is **the test scaffolding being broken at a few key points**.
 
-### 1.1 mock 边界形状不匹配 → 写方法在当前 UT 结构下根本调不动
+### 1.1 Mock boundary shape mismatch → write methods cannot be called at all under the current UT structure
 
-`Github.test.ts` 把 `./octokit` mock 成：
+`Github.test.ts` mocks `./octokit` as:
 
 ```ts
 mockedOctokitFactory.mockReturnValue({ request: mockRequest } as any);
 ```
 
-但源码里是两条**不同形状**的调用通道：
+But the source has two call channels of **different shapes**:
 
-| 方法 | 通道 | 现有 mock 支持？ |
+| Method | Channel | Supported by the existing mock? |
 |---|---|---|
-| `getContentByPath` / `getContentByPathV2` | `octokit(token).request(url, params)` | 支持 |
-| `getBlob` | `octokit(token).request(...)` | 支持 |
-| `updateFile` | `octokit(token).rest.repos.createOrUpdateFileContents(...)` | **不支持**，一调就 `TypeError` |
-| `deleteFile` | `octokit(token).rest.repos.deleteFile(...)` | **不支持**，同上 |
+| `getContentByPath` / `getContentByPathV2` | `octokit(token).request(url, params)` | yes |
+| `getBlob` | `octokit(token).request(...)` | yes |
+| `updateFile` | `octokit(token).rest.repos.createOrUpdateFileContents(...)` | **no**, `TypeError` on the first call |
+| `deleteFile` | `octokit(token).rest.repos.deleteFile(...)` | **no**, same |
 
-也就是说：**只要有人给写方法补用例，会先撞一个和业务无关的 TypeError**。这是前置障碍，必须先修（Stage 0）。
+In other words: **the moment anyone adds a case for a write method, they hit a `TypeError` that has nothing to do with the business logic**. That is a blocking obstacle and must be fixed first (Stage 0).
 
-### 1.2 唯一覆盖 409 的测试不在 `npm test` 里
+### 1.2 The only test covering 409 is not in `npm test`
 
-`src/Github.tt.ts` 是唯一覆盖「两个文件并发创建 → 409 → `DBMERR_UPDATE_FILE_409_CONFLICT`」的用例，它需要真实网络和 `DBM_GH_TOKEN`。
+`src/Github.tt.ts` is the only case covering "two files created concurrently → 409 → `DBMERR_UPDATE_FILE_409_CONFLICT`", and it needs a real network and `DBM_GH_TOKEN`.
 
-而 jest 默认 `testMatch` 只认 `**/*.test.ts` / `**/*.spec.ts`，`*.tt.ts` **不被匹配**（实测：`npm test` 只跑 4 个套件，`Github.tt.ts` 不在其中，它靠 `npm run tt` 手动跑）。
+Jest's default `testMatch` only accepts `**/*.test.ts` / `**/*.spec.ts`, so `*.tt.ts` **is not matched** (measured: `npm test` runs only 4 suites, `Github.tt.ts` is not among them; it runs manually via `npm run tt`).
 
-CI 的 `.github/workflows/test.yml` 跑的正是 `npm test`。结论：**CI 绿 ≠ 写路径可用**。这个包最贵的一条分支，目前没有任何自动网。
+CI's `.github/workflows/test.yml` runs exactly `npm test`. Conclusion: **CI green ≠ write paths work**. The most expensive branch in this package has no automated net at all.
 
-### 1.3 `Github.tt.ts` 的断言写在 `.catch()` 里 → 假绿
+### 1.3 `Github.tt.ts` asserts inside `.catch()` → false green
 
 ```ts
 github.updateFile({...}).catch((error) => {
@@ -90,81 +90,81 @@ github.updateFile({...}).catch((error) => {
 })
 ```
 
-如果请求**没有**报错（比如上游修好了并发行为、或 token 权限变了导致走了别的分支），`.catch()` 不执行，两条断言被静默跳过，用例仍然 PASS。既不能证明 409 被正确映射，也不能证明冲突真的发生了。
+If the request does **not** error (say upstream fixes the concurrency behaviour, or the token permissions change and a different branch is taken), `.catch()` never runs, both assertions are silently skipped, and the case still PASSes. It proves neither that 409 is mapped correctly nor that the conflict actually happened.
 
-### 1.4 覆盖率口径与闸门双缺失
+### 1.4 Both the coverage baseline and the gate are missing
 
-- `jest.config.js` 里 `collectCoverage` / `collectCoverageFrom` / `coverageThreshold` **全是注释状态**（模板默认值），什么都没开。所以现在覆盖率分母只含「被 import 到的文件」——`index.ts`（9 行导出）根本不在分母里，表里 42% 是偏乐观的口径。
-- `packages/github/package.json` 的 `test` 是 `jest --detectOpenHandles`，**不带 `--coverage`**；CI 也只跑 `npm test`。所以即便现在把 `coverageThreshold` 写进配置，jest 不收集覆盖率 → 阈值永远不被校验，是假动作。
+- In `jest.config.js`, `collectCoverage` / `collectCoverageFrom` / `coverageThreshold` **are all commented out** (template defaults); nothing is enabled. So the coverage denominator currently contains only "files that were imported" — `index.ts` (9 lines of exports) is not in the denominator at all, and the 42% in the table is an optimistic baseline.
+- `packages/github/package.json`'s `test` is `jest --detectOpenHandles`, **without `--coverage`**; CI only runs `npm test` too. So even if `coverageThreshold` were written into the config now, jest collects no coverage → the threshold is never checked. A no-op.
 
-### 1.5 `tsc` 会把测试文件一起编译（新测试写错类型会红）
+### 1.5 `tsc` compiles test files too (a type error in a new test turns red)
 
-`tsconfig.json` 的 `include` 是 `./src/**/*.ts`，`build.sh` 里 commonjs 与 es6 两路都跑 `tsc`。现状确实如此：`dist/` 和 `es6/` 里躺着一堆 `*.test.js` / `*.test.d.ts`（`.npmignore` 只排除了 `/src/`）。
+`tsconfig.json`'s `include` is `./src/**/*.ts`, and both the commonjs and es6 legs in `build.sh` run `tsc`. That is indeed the state today: `dist/` and `es6/` are full of `*.test.js` / `*.test.d.ts` files (`.npmignore` only excludes `/src/`).
 
-后果：**新增/改动的测试文件会被 `tsc` 类型检查，且会作为产物编译到 `dist/es6`**。CI 在跑测试前还要 `npm run build -w packages/github`，所以测试文件类型不过 → CI 直接红（不是测试红，是构建红）。
+Consequence: **new or changed test files are type-checked by `tsc` and compiled into `dist/es6` as artifacts**. CI also runs `npm run build -w packages/github` before testing, so a test file that fails type checking → CI red directly (a build failure, not a test failure).
 
-已实测确认（在 `src/` 放一个故意写错的 `.ts`，跑 `npx tsc --noEmit --declaration false --emitDeclarationOnly false` → 报 `error TS2322`，随后已删除该探针文件）：
+Verified by measurement (dropped a deliberately broken `.ts` into `src/`, ran `npx tsc --noEmit --declaration false --emitDeclarationOnly false` → reported `error TS2322`, then deleted that probe file):
 
-- `src/` 下新增文件确实会被 `tsc` 检查
-- `import { Base64 } from 'js-base64'` 在测试里**可以正常解析类型**（`js-base64@3.7.7` 自带 `base64.d.ts`），`Github.ts` 顶部那条 `// @ts-ignore TODO Cannot find module 'js-base64'` 已过期
+- new files under `src/` are indeed checked by `tsc`
+- `import { Base64 } from 'js-base64'` **resolves types fine in tests** (`js-base64@3.7.7` ships its own `base64.d.ts`); the `// @ts-ignore TODO Cannot find module 'js-base64'` at the top of `Github.ts` is stale
 
-编译环境约束（写测试时要注意）：`target: es6` + `lib: ["es2018","dom"]` + `strictNullChecks: true`（**非** `strict`，隐式 any 允许）。测试里不要用 es2019+ 的 API（`Object.fromEntries`、`String.replaceAll`）。
+Compile-environment constraints (watch these when writing tests): `target: es6` + `lib: ["es2018","dom"]` + `strictNullChecks: true` (**not** `strict`, implicit `any` is allowed). Do not use es2019+ APIs in tests (`Object.fromEntries`, `String.replaceAll`).
 
-### 1.6 已测的那条路径也是「最特殊」的一条
+### 1.6 The one path that is tested is also the most special one
 
-`GithubDb.test.ts` 唯一那条用例用的 schema 是 `users: { large: true }`，所以它走的是**大表分支**（先列目录拿 sha，再调 blob 接口）。普通表的默认分支（`getFileContentAndSha`）恰好是 0 覆盖——**主路径没测，旁路测了**。
+`GithubDb.test.ts`'s single case uses the schema `users: { large: true }`, so it takes the **large-table branch** (list the directory for the sha first, then call the blob endpoint). The default branch for a normal table (`getFileContentAndSha`) happens to be 0 coverage — **the main path is untested, a side path is tested**.
 
-### 1.7 已有的几条测试断言偏弱
+### 1.7 Several existing test assertions are weak
 
-- `GithubDb.test.ts`：只有 1 个 `it`，覆盖 2 个方法，断言全是「mock 收到了什么参数」（`toHaveBeenCalledWith`），没有任何「返回值/错误行为」断言。
-- `Github.test.ts`：mock 在 `./octokit` 这一层，所以 URL 模板串和参数名从来没被真实 octokit 校验过（详见 §3 方案 A 的代价说明）。
-- `formatDate` 用例依赖**机器时区**（`2021-07-04T01:16:01Z` → `2021-07-04 09:16:01`，即东八区），靠 CI 里的 `TZ: Asia/Shanghai` 兜着。顺带发现：根 `DEVELOP.md` 引用的脚本是 `"test": "TZ=Asia/Shanghai lerna run test"`，而根 `package.json` 实际是 `"test": "npm run test --workspaces"`，文档引文已漂移（TZ 实际由 workflow 的 env 提供）。
+- `GithubDb.test.ts`: only 1 `it`, covering 2 methods, and every assertion is "what arguments the mock received" (`toHaveBeenCalledWith`), with no assertion on return value or error behaviour at all.
+- `Github.test.ts`: the mock sits at the `./octokit` layer, so the URL template strings and parameter names have never been validated by a real octokit (see the cost note under option A in §3).
+- The `formatDate` case depends on the **machine time zone** (`2021-07-04T01:16:01Z` → `2021-07-04 09:16:01`, i.e. UTC+8), propped up by `TZ: Asia/Shanghai` in CI. Related find: the script quoted in the root `DEVELOP.md` is `"test": "TZ=Asia/Shanghai lerna run test"`, while the root `package.json` actually has `"test": "npm run test --workspaces"` — the doc quote has drifted (TZ is in fact supplied by the workflow's env).
 
 ---
 
-## 2. 范围方案对比
+## 2. Scope options compared
 
-| | 方案 A（最小） | **方案 B（推荐）** | 方案 C（激进） |
+| | Option A (minimal) | **Option B (recommended)** | Option C (aggressive) |
 |---|---|---|---|
-| 内容 | 修 mock 形状 + 补写路径（P0） | A + 默认读路径 + `GithubDb` 路径/写方法 + 入参校验 + utils | B + 覆盖率闸门与 CI 改造（`--coverage` + 阈值） |
-| 用例数 | 9 → ~25 | 9 → ~45 | ~45 + 配置 |
-| `Github.ts` 语句 | ~70% | **≥88%** | ≥88% |
-| `GithubDb.ts` 语句 | ~55% | **≥90%** | ≥90% |
-| 能防住的回归 | 改文件/删文件的成功路径与 409 | + 普通表读取、dbcfg 读写、路径拼接约定 | + 覆盖率随提交漂移 |
-| 主要风险 | 写路径测了但覆盖面窄，读路径仍裸 | 用例量翻 5 倍，需逐个核对断言质量 | 阈值口径变化（分母变大）容易被误读成退步 |
+| Content | fix the mock shape + add write paths (P0) | A + default read path + `GithubDb` path/write methods + argument validation + utils | B + coverage gate and CI changes (`--coverage` + threshold) |
+| Case count | 9 → ~25 | 9 → ~45 | ~45 + config |
+| `Github.ts` statements | ~70% | **≥88%** | ≥88% |
+| `GithubDb.ts` statements | ~55% | **≥90%** | ≥90% |
+| Regressions it blocks | success paths of update/delete file, and 409 | + normal table reads, dbcfg read/write, path-joining conventions | + coverage drifting with every commit |
+| Main risk | write paths tested but narrowly; read paths still bare | 5× the case count, assertion quality has to be reviewed one by one | a change of threshold baseline (bigger denominator) is easily misread as a regression |
 
-**推荐方案 B**，并把方案 C 作为紧随其后的一小步。
+**Option B is recommended**, with option C as a small step immediately after it.
 
-理由：Stage 0（修 mock 形状）是后面所有写路径用例的前置，绕不过；Stage 1–2 正好覆盖「会写坏用户数据」的分支，单位成本最低、回归价值最高；Stage 3 的路径函数是纯字符串断言，几乎零成本，却能挡住「路径拼错导致写到别的目录」这类最贵的 bug。闸门（C）放在最后单独一步做，因为开 `collectCoverageFrom` 会改变分母，必须重测后按新口径定阈值（详见 §4 Stage 5）。
+Rationale: Stage 0 (fixing the mock shape) is a prerequisite for every later write-path case and cannot be skipped; Stages 1–2 cover exactly the branches that **corrupt user data**, at the lowest unit cost and the highest regression value; the path functions in Stage 3 are pure string assertions, at nearly zero cost, yet they block the most expensive class of bug — "a wrong path string writes into the wrong directory". The gate (C) goes last as its own step, because enabling `collectCoverageFrom` changes the denominator, and the threshold must be set on the new baseline after re-measuring (see §4 Stage 5).
 
 ---
 
-## 3. mock 方案对比（比「补哪些用例」更关键）
+## 3. Mock options compared (more critical than "which cases to add")
 
-现状：mock 在 `./octokit` 工厂层。要不要继续这样，是一个真决策。
+Current state: the mock is at the `./octokit` factory layer. Whether to keep doing that is a real decision.
 
-| 方案 | 做法 | 能挡住「URL 模板串/参数名写错」吗 | 新依赖 | 与现有风格 | 结论 |
+| Option | Approach | Blocks "wrong URL template string / wrong parameter name"? | New dependency | Fit with the existing style | Verdict |
 |---|---|---|---|---|---|
-| **A（推荐）** | 继续 mock `./octokit`，补上 `rest.repos.*` 形状；对 URL 模板串做**契约断言**（把 `'GET /repos/{owner}/{repo}/contents/{path}'` 写死在断言里，源码改了模板串就红） | 能挡住「本地把模板串改错」 | 无 | 与现有 4 个测试文件一致 | 采用 |
-| B | 用 `nock` / `msw` 拦 HTTP，让真 Octokit 发请求 | 能，且连参数序列化、header 都验证 | 有 | 引入新风格 | 暂不采用 |
-| C | 抽一层 repository gateway，再 mock 这一层 | 不能（把该验证的边界又包掉一层） | 无 | 需重构生产代码 | 超范围 |
+| **A (recommended)** | keep mocking `./octokit`, add the `rest.repos.*` shape; make **contract assertions** on the URL template strings (hard-code `'GET /repos/{owner}/{repo}/contents/{path}'` in the assertion, so any change to the template string in source turns red) | blocks "the template string was changed wrongly locally" | none | matches the existing 4 test files | adopt |
+| B | intercept HTTP with `nock` / `msw` and let real Octokit issue the request | yes, and it validates parameter serialisation and headers too | yes | introduces a new style | not adopted for now |
+| C | extract a repository gateway layer, then mock that layer | no (wraps the boundary that should be validated in one more layer) | none | requires refactoring production code | out of scope |
 
-**选 A 要认的账**：参数名到底能不能被 octokit 接受，UT 仍然不知道（例如把 `repo` 写成 `repository`，或者参数名笔误）。这个盲区只能靠 `Github.tt.ts` 的真网冒烟守——所以**保留 `tt.ts`**，只修它的假绿问题（Stage 5），不改它的定位。
+**The bill for choosing A**: whether the parameter names are actually accepted by octokit is still unknown to the UT (e.g. writing `repo` as `repository`, or a typo in a parameter name). That blind spot can only be held by the real-network smoke test in `Github.tt.ts` — so **keep `tt.ts`**, fix only its false green (Stage 5), and do not change its role.
 
 ---
 
-## 4. 分阶段执行
+## 4. Staged execution
 
-### Stage 0 — 修 mock 形状（前置，必须先做）
+### Stage 0 — fix the mock shape (prerequisite, do it first)
 
-改 `src/Github.test.ts` 的 mock 与 `beforeEach`：
+Change the mock and `beforeEach` in `src/Github.test.ts`:
 
 ```ts
 const mockRequest = jest.fn();
 const mockCreateOrUpdateFileContents = jest.fn();
 const mockDeleteFile = jest.fn();
 
-// 三个 mock 都要在 beforeEach 里 mockReset()，不要只在模块作用域建一次
+// all three mocks must be mockReset() in beforeEach, not created once at module scope
 mockedOctokitFactory.mockReturnValue({
   request: mockRequest,
   rest: {
@@ -176,186 +176,186 @@ mockedOctokitFactory.mockReturnValue({
 } as any);
 ```
 
-同时把 `src/GithubDb.test.ts` 里对 `./Github` 的 mock 补齐（模块级工厂对象与测试内 `mockGithub` 都要加 `updateFile` / `deleteFile`；`getPlainTextByPath` 从「单个用例内 override」提到模块级，避免后续用例踩空）。
+Also complete the `./Github` mock in `src/GithubDb.test.ts` (add `updateFile` / `deleteFile` to both the module-level factory object and the in-test `mockGithub`; move `getPlainTextByPath` from "overridden inside a single case" up to module level, so later cases do not fall into a hole).
 
-**验收**：`npm test` 现有 9 个用例仍全绿。
+**Acceptance**: the existing 9 cases in `npm test` are still all green.
 
 ---
 
-### Stage 1 — 写路径（本计划的核心价值）
+### Stage 1 — write paths (the core value of this plan)
 
-`Github.updateFile`（3 例）：
+`Github.updateFile` (3 cases):
 
-| 用例 | 输入 | 断言 |
+| Case | Input | Assertion |
 |---|---|---|
-| 成功 | `createOrUpdateFileContents` resolve `{ data: { commit: { sha: 'c1' } } }` | 返回值就是 `data`；调用参数含 `owner/repo/path/sha/message`、`content = base64(原文)`、`committer` 与 `author` 均为 `{name:'db-man-bot', email:'db-man-bot-email'}` |
-| 409 冲突 | reject `{ response: { status: 409 } }` | `rejects.toThrow(DBMERR_UPDATE_FILE_409_CONFLICT)` |
-| 非 409（500） | reject 同一个错误对象 `err` | `rejects.toBe(err)`（原样抛出、未被包装） |
+| success | `createOrUpdateFileContents` resolves `{ data: { commit: { sha: 'c1' } } }` | the return value is `data`; the call arguments carry `owner/repo/path/sha/message`, `content = base64(original text)`, and both `committer` and `author` are `{name:'db-man-bot', email:'db-man-bot-email'}` |
+| 409 conflict | reject `{ response: { status: 409 } }` | `rejects.toThrow(DBMERR_UPDATE_FILE_409_CONFLICT)` |
+| not 409 (500) | reject the same error object `err` | `rejects.toBe(err)` (thrown as-is, not wrapped) |
 
-`Github.deleteFile`（3 例）：同形状，409 → `DBMERR_DELETE_FILE_409_CONFLICT`；另加一条「不传 `message` 时默认值为 `'Delete file'`」。
+`Github.deleteFile` (3 cases): same shape, 409 → `DBMERR_DELETE_FILE_409_CONFLICT`; plus one more for "when `message` is not passed the default is `'Delete file'`".
 
-> **这两条用例就是「让 CI 真正守住写路径」的关键交付物**：把原本只有真网 `tt.ts` 能覆盖的 409 映射，搬进 `npm test`。
+> **These two cases are the key deliverable that makes CI actually guard the write paths**: they move the 409 mapping — previously coverable only by the real-network `tt.ts` — into `npm test`.
 
-**纪律**：409 用例必须断言**错误类型**（`instanceof Error` 或 message 原文），不能只断言「抛错了」。反向检查方式见 §7。
+**Discipline**: the 409 cases must assert the **error type** (`instanceof Error` or the exact message), not merely that "something was thrown". The reverse check is in §7.
 
 ---
 
-### Stage 2 — 默认读路径与错误分支
+### Stage 2 — default read path and error branches
 
-`Github.getFileContentAndSha`（3 例）：
+`Github.getFileContentAndSha` (3 cases):
 
-| 用例 | mock `request` 返回 | 断言 |
+| Case | mock `request` returns | Assertion |
 |---|---|---|
-| 正常 | `{ data: { name:'users.data.json', content: base64(JSON.stringify([{id:1}])), sha:'s1' } }` | `content` 深等于 `[{id:1}]`，`sha === 's1'` |
-| path 是目录 | `{ data: [{ name:'a.json' }] }` | `rejects.toThrow('getFileContentAndSha failed, res is an array')` |
-| 响应无 content | `{ data: { name:'x', sha:'s1' } }` | `rejects.toThrow('res.content is not in res')` |
+| normal | `{ data: { name:'users.data.json', content: base64(JSON.stringify([{id:1}])), sha:'s1' } }` | `content` deep-equals `[{id:1}]`, `sha === 's1'` |
+| path is a directory | `{ data: [{ name:'a.json' }] }` | `rejects.toThrow('getFileContentAndSha failed, res is an array')` |
+| response has no content | `{ data: { name:'x', sha:'s1' } }` | `rejects.toThrow('res.content is not in res')` |
 
-> **不要**为 `data.content === ''` 写用例：那是不可达分支，见 §9.1。
+> **Do not** write a case for `data.content === ''`: that is an unreachable branch, see §9.1.
 
-`Github.getContentByPath` 错误映射（3 例）：401 → 消息含 `personal access token is invalid`；403 → 含 `file too large`；500（默认分支）→ 含 `unknow error`（**原文如此，别顺手修拼写**，修了就与断言不一致）。另断言 `err.cause` 保留了原始错误对象。
+`Github.getContentByPath` error mapping (3 cases): 401 → message contains `personal access token is invalid`; 403 → contains `file too large`; 500 (default branch) → contains `unknow error` (**that is the original spelling, do not fix it in passing** — fixing it makes the assertion inconsistent). Also assert that `err.cause` preserves the original error object.
 
-`Github.getDbsCfg`（3 例）：正常（base64 的 `{repoPath:'dbs', dbModes:'normal'}` 能解出对象，`sha` 透传；**并加契约断言** `mockRequest` 收到 `'GET /repos/{owner}/{repo}/contents/{path}'` 且参数为 `{ owner:'db-man', repo:'db', path:'dbs.json', request:{ signal: undefined } }`）、返回数组 → throw、无 content → throw。
+`Github.getDbsCfg` (3 cases): normal (base64 of `{repoPath:'dbs', dbModes:'normal'}` decodes to an object, `sha` passed through; **plus a contract assertion** that `mockRequest` received `'GET /repos/{owner}/{repo}/contents/{path}'` with parameters `{ owner:'db-man', repo:'db', path:'dbs.json', request:{ signal: undefined } }`), an array returned → throw, no content → throw.
 
 ---
 
-### Stage 3 — `GithubDb` 侧
+### Stage 3 — the `GithubDb` side
 
-先修 Stage 0 提到的 mock，再加用例：
+Fix the mock mentioned in Stage 0 first, then add cases:
 
-| 用例 | 断言要点 |
+| Case | Key assertions |
 |---|---|
-| `getTableRows('iam','roles')`（**非大表**） | 走 `getFileContentAndSha('dbs/iam/roles.data.json', undefined)` |
-| `getTableRows` 大表但 `getContentByPath` 返回对象 | `rejects.toThrow('Expected an array of files')` |
-| `getRecordFileContentAndSha('iam','users',1)` | 走 `getFileContentAndSha('dbs/iam/users/1.json')` |
-| `updateTableFile` | `updateFile` 收到 `path='dbs/iam/users.data.json'`、`content=JSON.stringify(content, null, 1)`（**1 空格缩进，别写成 2**）、`message='[db-man] Update table file (iam/users)'`、sha 透传 |
-| `updateRecordFile` | 路径主键取 `record[primaryKey]` → `'dbs/iam/users/1.json'`、`content=JSON.stringify(record, null, '  ')`（**2 空格**）、`message='[db-man] Update record file (iam/users)'` |
-| `deleteRecordFile` | 走 `deleteFile`，`message='[db-man] Delete file (iam/users)'`、sha 透传 |
-| `createDatabaseSchema` | `path='dbs/iam/dbcfg.json'`、`sha=undefined`、`message='[db-man] Create database schema (iam)'` |
-| `updateDatabaseSchema` | 同路径，`sha` 透传 |
-| `createTableSchema` | 让 `getContentByPath` 返回 base64 的 dbcfg → 断言新表被**追加**到 `tables` 末尾、`sha` 用的是读回来的那个 |
-| `getDbTablesSchemaAsync` | 返回 `getFileContentAndSha` 的 `content` |
-| `getDbTablesSchemaV2Async` | 返回 `{ obj, sha }`；无 content 时 throw |
-| `getTableSchema` 异常 | dbsSchema 里没有该库 → throw `'this.dbsSchema is invalid!'` |
-| 9 个路径函数 | 一个 `it` 里多条 `expect` 断言具体字符串（`getGitHubRepoPath` / `getGitHubFullPath` / `getGitHubHistoryPath` / `getDbConfigPath` / `getRecordPath` / `getDbViewScriptPath` / `getDataPath` / `getInsightsPath` / `getDataUrl`） |
+| `getTableRows('iam','roles')` (**non-large table**) | goes through `getFileContentAndSha('dbs/iam/roles.data.json', undefined)` |
+| `getTableRows`, large table but `getContentByPath` returns an object | `rejects.toThrow('Expected an array of files')` |
+| `getRecordFileContentAndSha('iam','users',1)` | goes through `getFileContentAndSha('dbs/iam/users/1.json')` |
+| `updateTableFile` | `updateFile` receives `path='dbs/iam/users.data.json'`, `content=JSON.stringify(content, null, 1)` (**1-space indent, not 2**), `message='[db-man] Update table file (iam/users)'`, sha passed through |
+| `updateRecordFile` | the path primary key comes from `record[primaryKey]` → `'dbs/iam/users/1.json'`, `content=JSON.stringify(record, null, '  ')` (**2 spaces**), `message='[db-man] Update record file (iam/users)'` |
+| `deleteRecordFile` | goes through `deleteFile`, `message='[db-man] Delete file (iam/users)'`, sha passed through |
+| `createDatabaseSchema` | `path='dbs/iam/dbcfg.json'`, `sha=undefined`, `message='[db-man] Create database schema (iam)'` |
+| `updateDatabaseSchema` | same path, `sha` passed through |
+| `createTableSchema` | make `getContentByPath` return the base64 dbcfg → assert the new table is **appended** to the end of `tables`, and `sha` uses the one read back |
+| `getDbTablesSchemaAsync` | returns the `content` of `getFileContentAndSha` |
+| `getDbTablesSchemaV2Async` | returns `{ obj, sha }`; throws when there is no content |
+| `getTableSchema` exception | the db is absent from dbsSchema → throw `'this.dbsSchema is invalid!'` |
+| the 9 path functions | several `expect`s in one `it`, asserting the exact strings (`getGitHubRepoPath` / `getGitHubFullPath` / `getGitHubHistoryPath` / `getDbConfigPath` / `getRecordPath` / `getDbViewScriptPath` / `getDataPath` / `getInsightsPath` / `getDataUrl`) |
 
-路径函数看着「只是拼字符串」，但 `getDataPath` 用的是 `getDataFileName(tableName)`（`xxx.data.json`），而 `getInsightsPath` 用的是 `xxx.insights.gitlog`——**拼错就是把数据写到别的文件**。这组断言成本最低、收益最高。
-
----
-
-### Stage 4 — 补齐其余读路径与纯函数
-
-- `Github.getBlob` / `getBlobContentAndSha`：大表读的最后一公里；断言 URL 模板串 `'GET /repos/{owner}/{repo}/git/blobs/{sha}'` 与 base64 解码结果
-- `Github.getPlainTextByPath`：正常返回原文 / path 是数组 → throw / 无 content → throw
-- `GithubDb.getTableInsights`：正常 / 数组 → throw / 无 content → throw
-- 构造函数入参校验：`Github` 3 条（token 为 `undefined`、token 为 `null`、owner 空、repoName 空）、`GithubDb` 5 条（+ repoPath 空、dbsSchema 空）
-- `Github.getContentByPathV2` 的 403 与默认分支：返回 `[errorObj, null]`，`type` 为 `FileNoPermission` / `FileUknownError`（原文拼写）
-- `utils.test.ts`：`validFilename`（空格、斜杠、中文、正常串）、`getRecordFileName`（数字主键 vs 字符串主键）、`getInsightsFileName`、`getDataFileName`
+The path functions look like "just string concatenation", but `getDataPath` uses `getDataFileName(tableName)` (`xxx.data.json`) while `getInsightsPath` uses `xxx.insights.gitlog` — **a wrong join writes the data into a different file**. This group costs the least and pays the most.
 
 ---
 
-### Stage 5 — 闸门与假绿修复（单独一步）
+### Stage 4 — fill in the remaining read paths and pure functions
 
-1. `jest.config.js` 打开：`collectCoverage: false`（保持按需）、`collectCoverageFrom: ['src/**/*.ts', '!src/**/*.test.ts', '!src/setupTests.ts']`，并加 `coverageThreshold`。
-   **阈值必须按改造后的实测值取整向下减 2–3 个点**，不要按 §2 的目标值钉。理由是开 `collectCoverageFrom` 后 `index.ts`、`types.ts` 会进分母，百分比会立刻下降——这是口径变化，不是退步。
-2. 让覆盖率真的被收集：`packages/github` 的 `test` 脚本加 `--coverage`（或在 `.github/workflows/test.yml` 增加独立一步）。**只加配置不改脚本 = 假动作**（见 §1.4）。
-3. 修 `Github.tt.ts` 的假绿：改成 `await expect(promise).rejects.toThrow(...)`（或先 `Promise.allSettled` 拿到两个结果再断言），让它「没冲突」时也能红。属于改测试代码，不动生产行为。
-4. 顺手更新根 `DEVELOP.md`：Testing 章节里引用的 `TZ=Asia/Shanghai lerna run test` 已与实际脚本漂移（见 §1.7），把真实命令与 `--coverage` 说明补上。
-
----
-
-## 5. 硬性纪律（给执行者）
-
-1. **不要改生产代码的行为**。本次只动 `src/*.test.ts` 与（Stage 5 的）配置。唯一的例外是 `error.response.status` 无空值保护（§9.2），那是一条独立决策，**未获批就不要改**；也不要写「无 response 时应原样抛出」这种在现状下必然失败的断言（等于用测试锁定一个没修的 bug）。
-2. **不要为不可达分支写测试**（§9.1 那 4 处）。写了必然红，或被迫改成假断言。
-3. **不要写「mock 被调用了」就算完的用例**。每个用例至少要有一条针对**返回值或错误**的行为断言。判据见 §7 的反脆弱抽查。
-4. **不要在测试里发真实网络请求**（除 `tt.ts`）。
-5. **不要「顺手」把 `Github.tt.ts` 改成 `.test.ts`**。它依赖真网 + 真 token，进 `npm test` 会让 CI 红。
-6. **不要让测试文件类型不过**。`tsc` 会检查 `src/**/*.ts`，`npm run build` 会红（§1.5）。
-7. **不要用 `git checkout` 撤销改动**（工作区常有未提交内容），要撤就逐文件手工恢复。
-8. **不要在模块作用域建 mock 后就不管**：这三个 mock 必须在 `beforeEach` 里 reset，否则用例间互相污染（本仓库 `Github.test.ts` 已有这个习惯，保持）。
-9. **不要修改断言文案来「适配」源码里的拼写错误**（如 `unknow error`、`FileUknownError`）。要么按原文断言，要么单独提「修拼写」，不要夹带。
+- `Github.getBlob` / `getBlobContentAndSha`: the last mile of large-table reads; assert the URL template string `'GET /repos/{owner}/{repo}/git/blobs/{sha}'` and the base64-decoded result
+- `Github.getPlainTextByPath`: returns the original text normally / path is an array → throw / no content → throw
+- `GithubDb.getTableInsights`: normal / array → throw / no content → throw
+- constructor argument validation: `Github` 3 cases (token `undefined`, token `null`, owner empty, repoName empty), `GithubDb` 5 cases (+ empty repoPath, empty dbsSchema)
+- `Github.getContentByPathV2`'s 403 and default branches: return `[errorObj, null]` with `type` equal to `FileNoPermission` / `FileUknownError` (original spelling)
+- `utils.test.ts`: `validFilename` (spaces, slash, Chinese, normal string), `getRecordFileName` (numeric primary key vs string primary key), `getInsightsFileName`, `getDataFileName`
 
 ---
 
-## 6. 不做的事
+### Stage 5 — gate and false-green fix (its own step)
 
-- 不引入新测试依赖（不用 `nock` / `msw`，理由见 §3）
-- 不重构生产代码（不抽 gateway、不改 `Github.ts` 结构）
-- 不为提高覆盖率而拆分/搬迁 `GithubDb.ts`
-- 不追求 `Github.ts` 100%——有 4 处不可达分支封顶（§9.1），目标定在 88%+
-- 不动 `packages/components`（那边有独立计划）
-
----
-
-## 7. 验收
-
-每个 Stage 单独验收：
-
-1. `cd packages/github && npm test` 全绿
-2. 该 Stage 目标文件的语句覆盖率达标（Stage 1+2 后 `Github.ts` ≥ 88%、Stage 3 后 `GithubDb.ts` ≥ 90%、Stage 4 后 `utils.ts` 100%）
-3. `npm run build -w packages/github` 通过（`tsc` 类型检查）
-4. 根级 `npm test --workspaces` 全绿
-5. **反脆弱抽查**：从本 Stage 新增用例里随机挑 3 条，临时把对应生产代码改坏（例如把 409 的 `DBMERR_UPDATE_FILE_409_CONFLICT` 换成别的字符串、把 `null, 1` 缩进改成 `null, 2`），确认测试**变红**，再改回。改坏也不红的用例 = 空断言，必须重写。
-
-整体验收（全部 Stage 完成后）：
-
-- [ ] 用例数 9 → ~45；`Github.ts` ≥ 88%、`GithubDb.ts` ≥ 90%、`utils.ts` 100%
-- [ ] `DBMERR_UPDATE_FILE_409_CONFLICT` / `DBMERR_DELETE_FILE_409_CONFLICT` 两条映射在 `npm test` 内被覆盖
-- [ ] `updateTableFile` / `updateRecordFile` / `deleteRecordFile` 的**路径 + message + 缩进**有断言
-- [ ] `npm run build -w packages/github` 通过
-- [ ] 未改动生产代码行为（除非单独批准 §9.2）
-- [ ] 改动前的覆盖率输出（本次实测：语句 42.26% / 分支 27.71% / 函数 38.18%）保留在 commit message 或 PR 描述里作为对照
+1. In `jest.config.js` enable: `collectCoverage: false` (keep it on demand), `collectCoverageFrom: ['src/**/*.ts', '!src/**/*.test.ts', '!src/setupTests.ts']`, and add `coverageThreshold`.
+   **The threshold must be the measured post-change value rounded down by 2–3 points** — do not pin it to the §2 targets. The reason is that after enabling `collectCoverageFrom`, `index.ts` and `types.ts` enter the denominator and the percentage drops immediately — that is a change of baseline, not a regression.
+2. Make coverage actually get collected: add `--coverage` to the `test` script of `packages/github` (or add a separate step in `.github/workflows/test.yml`). **Config only without a script change = a no-op** (see §1.4).
+3. Fix the false green in `Github.tt.ts`: change it to `await expect(promise).rejects.toThrow(...)` (or take both results from `Promise.allSettled` first, then assert), so it also turns red when there is **no** conflict. This is a change to test code; production behaviour stays untouched.
+4. While you are there, update the root `DEVELOP.md`: the `TZ=Asia/Shanghai lerna run test` quoted in its Testing section has drifted from the real script (see §1.7); replace it with the real command and document `--coverage`.
 
 ---
 
-## 8. 风险与未知
+## 5. Hard discipline (for the executor)
 
-| 风险 | 说明 | 应对 |
+1. **Do not change the behaviour of production code**. This pass touches only `src/*.test.ts` and, in Stage 5, config. The single exception is the missing null guard on `error.response.status` (§9.2) — that is a separate decision, **do not change it without approval**; and do not write assertions like "should throw as-is when there is no response" that would necessarily fail today (that amounts to pinning an unfixed bug with a test).
+2. **Do not write tests for unreachable branches** (the 4 spots in §9.1). They necessarily turn red, or force you into fake assertions.
+3. **Do not write cases that stop at "the mock was called"**. Every case needs at least one behavioural assertion on the **return value or the error**. For the criterion see the anti-fragility spot check in §7.
+4. **Do not issue real network requests in tests** (except `tt.ts`).
+5. **Do not "helpfully" rename `Github.tt.ts` to `.test.ts`**. It needs a real network + a real token; putting it into `npm test` turns CI red.
+6. **Do not let a test file fail type checking**. `tsc` checks `src/**/*.ts`, and `npm run build` turns red (§1.5).
+7. **Do not use `git checkout` to revert changes** (the working tree often holds uncommitted content); revert file by file by hand.
+8. **Do not build mocks at module scope and leave them there**: these three mocks must be reset in `beforeEach`, otherwise cases pollute each other (this repo's `Github.test.ts` already has that habit — keep it).
+9. **Do not edit assertion text to "accommodate" spelling mistakes in the source** (e.g. `unknow error`, `FileUknownError`). Either assert the original text, or raise "fix the spelling" separately — do not smuggle it in.
+
+---
+
+## 6. Not doing
+
+- no new test dependencies (no `nock` / `msw`; rationale in §3)
+- no refactoring of production code (no gateway layer, no restructuring of `Github.ts`)
+- no splitting or moving `GithubDb.ts` just to raise coverage
+- no chase for 100% on `Github.ts` — 4 unreachable branches cap it (§9.1); the target is 88%+
+- no touching `packages/components` (it has its own plan)
+
+---
+
+## 7. Acceptance
+
+Each Stage is accepted on its own:
+
+1. `cd packages/github && npm test` all green
+2. statement coverage of that Stage's target files meets the bar (`Github.ts` ≥ 88% after Stage 1+2, `GithubDb.ts` ≥ 90% after Stage 3, `utils.ts` 100% after Stage 4)
+3. `npm run build -w packages/github` passes (`tsc` type check)
+4. root `npm test --workspaces` all green
+5. **Anti-fragility spot check**: pick 3 cases at random from the ones this Stage added, temporarily break the corresponding production code (e.g. replace the 409 `DBMERR_UPDATE_FILE_409_CONFLICT` with another string, change the `null, 1` indent to `null, 2`), confirm the tests **turn red**, then restore. A case that stays green when broken = an empty assertion, and must be rewritten.
+
+Overall acceptance (after all Stages are done):
+
+- [ ] case count 9 → ~45; `Github.ts` ≥ 88%, `GithubDb.ts` ≥ 90%, `utils.ts` 100%
+- [ ] both mappings `DBMERR_UPDATE_FILE_409_CONFLICT` / `DBMERR_DELETE_FILE_409_CONFLICT` are covered inside `npm test`
+- [ ] `updateTableFile` / `updateRecordFile` / `deleteRecordFile` have assertions on **path + message + indent**
+- [ ] `npm run build -w packages/github` passes
+- [ ] production code behaviour unchanged (unless §9.2 is separately approved)
+- [ ] the pre-change coverage output (measured here: statements 42.26% / branches 27.71% / functions 38.18%) is kept in the commit message or PR description for comparison
+
+---
+
+## 8. Risks and unknowns
+
+| Risk | Description | Response |
 |---|---|---|
-| 写路径用例只是「照着实现抄一遍」 | mock 掉 octokit 后，断言容易变成「实现快照」，改坏实现也测不出 | §7.5 反脆弱抽查；409 必须断言错误类型而非「抛错了」 |
-| 参数名/URL 模板串的盲区仍在 | 选方案 A 的固有代价（§3） | 保留 `tt.ts` 真网冒烟；不要假装 UT 覆盖了它 |
-| 阈值口径一变就误判退步 | 开 `collectCoverageFrom` 后分母变大，百分比必降 | Stage 5 强制「重测后再填阈值」，并写进 commit message |
-| 测试文件被编译进 `dist/es6` | 现状如此（`.npmignore` 只排 `/src/`） | 本次不改；若日后要清理，另开单（§9.6） |
-| `formatDate` 依赖机器时区 | 非东八区机器上直接跑会红 | 沿用 CI 的 `TZ=Asia/Shanghai`；新增日期断言时显式提 TZ（§1.7） |
-| `js-base64` 的类型解析看似诡异 | 源码里有一条已过期的 `@ts-ignore` | 实测该 import 可正常解析（§1.5），测试里造 base64 推荐 `Buffer.from(JSON.stringify(x)).toString('base64')`，最直白不踩坑 |
-| 用 500 之类的假状态码断言「默认分支」 | octokit 真实错误对象形状与手写 `{ status: 500 }` 有差 | 断言只能覆盖我们**自己代码**的分支逻辑，这一点要在用例注释里写明，避免后人误以为验证了 octokit 行为 |
+| write-path cases merely "copy the implementation back" | once octokit is mocked, assertions easily become an "implementation snapshot"; breaking the implementation still passes | §7.5 anti-fragility spot check; 409 must assert the error type, not "something was thrown" |
+| the parameter-name / URL-template-string blind spot remains | inherent cost of option A (§3) | keep the real-network smoke test in `tt.ts`; do not pretend the UT covers it |
+| a change of threshold baseline is misread as a regression | enabling `collectCoverageFrom` enlarges the denominator, so the percentage must drop | Stage 5 mandates "re-measure, then fill in the threshold", and record it in the commit message |
+| test files compiled into `dist/es6` | the current state (`.npmignore` only excludes `/src/`) | unchanged in this pass; open a separate ticket if it should be cleaned up later (§9.6) |
+| `formatDate` depends on the machine time zone | fails outright on a non-UTC+8 machine | keep CI's `TZ=Asia/Shanghai`; state the TZ explicitly when adding date assertions (§1.7) |
+| `js-base64` type resolution looks odd | the source carries a stale `@ts-ignore` | measured: that import resolves fine (§1.5); to build base64 in tests prefer `Buffer.from(JSON.stringify(x)).toString('base64')` — most direct, no traps |
+| asserting the "default branch" with a fake status code like 500 | real octokit error objects differ in shape from a hand-written `{ status: 500 }` | these assertions can cover only **our own code's** branch logic; say so in the case comment, so nobody later thinks octokit behaviour was verified |
 
 ---
 
-## 9. 死代码与隐患登记（S2：本次只记录，不动代码）
+## 9. Dead code and hazard register (S2: record only this pass, do not touch code)
 
-1. **4 处不可达分支**（前面 `!data.content` 已提前 throw，`=== ''` 的 else 永远走不到）：
-   - `Github.ts:232` `getFileContentAndSha` 的 `rows = []`
-   - `Github.ts:270` `getPlainTextByPath` 的 `return ''`
-   - `Github.ts:409` `getDbsCfg` 的 `throw new Error('getDbsCfg failed, dbs.json file content is empty.')`
-   - `GithubDb.ts:257` `getTableInsights` 的 `return ''`
+1. **4 unreachable branches** (the earlier `!data.content` already throws, so the `=== ''` else can never be reached):
+   - `Github.ts:232` `getFileContentAndSha`'s `rows = []`
+   - `Github.ts:270` `getPlainTextByPath`'s `return ''`
+   - `Github.ts:409` `getDbsCfg`'s `throw new Error('getDbsCfg failed, dbs.json file content is empty.')`
+   - `GithubDb.ts:257` `getTableInsights`'s `return ''`
 
-   这几行就是 `Github.ts` 到不了 100% 的原因，也是「本包唯一注释里写着『no idea why this happens』」的地方。
-2. **`error.response.status` 无空值保护**：`Github.updateFile` / `deleteFile` 的 catch 里直接读 `error.response.status`，网络层错误（无 `response`）会抛 `TypeError` 而不是被原样抛出。修法：`error?.response?.status`。**独立决策，未批准不改**。
-3. **生产代码 0 调用的死代码**：`GithubDb.getGitHubHistoryPath`（只在 `components/src/pages/DbTablePage/ListPage/index.test.tsx:55` 的 mock 里出现过）、`Github.getContentByPathV2`（只在 `Github.test.ts` 里出现）。
-4. **`GithubDb.isLargeTable` 签名说返回 boolean**，实际 `return table.large`，表里没写 `large` 字段时是 `undefined`。调用点 `if (!this.isLargeTable(...))` 恰好能容忍。
-5. **`Github.ts` 顶部的 `// @ts-ignore TODO Cannot find module 'js-base64'` 已过期**（实测类型可解析），可清。
-6. **`dist/` 与 `es6/` 里带着编译后的测试文件**，且 `.npmignore` 只排除了 `/src/` → 发布产物含测试代码。历史行为，非本次范围。
+   These lines are why `Github.ts` can never reach 100%, and the only place in this package where a comment says "no idea why this happens".
+2. **`error.response.status` has no null guard**: the catch blocks of `Github.updateFile` / `deleteFile` read `error.response.status` directly, so a network-layer error (no `response`) throws a `TypeError` instead of being rethrown as-is. Fix: `error?.response?.status`. **Separate decision; do not change it without approval**.
+3. **Dead code with 0 production callers**: `GithubDb.getGitHubHistoryPath` (appears only in the mock at `components/src/pages/DbTablePage/ListPage/index.test.tsx:55`), `Github.getContentByPathV2` (appears only in `Github.test.ts`).
+4. **`GithubDb.isLargeTable`'s signature says it returns boolean**, but it actually does `return table.large`, which is `undefined` when the table has no `large` field. The call site `if (!this.isLargeTable(...))` happens to tolerate it.
+5. **The `// @ts-ignore TODO Cannot find module 'js-base64'` at the top of `Github.ts` is stale** (measured: the types resolve), and can be removed.
+6. **`dist/` and `es6/` carry compiled test files**, and `.npmignore` only excludes `/src/` → the published artifact contains test code. Historical behaviour, not in scope this pass.
 
 ---
 
-## 10. 附：本次实测用到的命令
+## 10. Appendix: commands used for these measurements
 
 ```sh
 cd packages/github
 
-# 跑测试（等价于 npm test）
+# run the tests (equivalent to npm test)
 npx jest --detectOpenHandles
 
-# 带覆盖率（本计划的基线命令，约 8 秒）
+# with coverage (the baseline command for this plan, ~8 s)
 npx jest --coverage
 
-# 只在带真实 token 时跑的真网冒烟（不在 CI）
+# real-network smoke test, only with a real token (not in CI)
 DBM_GH_TOKEN=ghp_xxx npm run tt
 
-# 类型检查（等价于 build 里的 tsc 环节，用来提前发现测试文件的类型问题）
+# type check (equivalent to the tsc step in build, to catch test-file type problems early)
 npx tsc --noEmit --declaration false --emitDeclarationOnly false
 ```
 
-覆盖率产物落在 `packages/github/coverage/`，已被根 `.gitignore` 忽略（不进仓库也不发 npm）。
-本次分析产生的 `coverage/` 目录与其间用到的临时探针文件均已删除，工作区除本文件外无改动。
+Coverage output lands in `packages/github/coverage/`, already ignored by the root `.gitignore` (not committed, not published to npm).
+The `coverage/` directory produced by this analysis and the temporary probe files used along the way have all been deleted; the working tree has no changes other than this file.

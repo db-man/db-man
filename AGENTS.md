@@ -147,29 +147,33 @@ upgrade workflow.
   with an edit. Exempt, and they may go straight to the change: one-file fixes, docs-only edits,
   dependency bumps, read-only investigation. Say in one line which exemption you are taking, so the
   next reader can check the call.
-- **Approval is a field, not a feeling.** A new plan carries `- 批准：待批准`. While that line reads
-  that way the plan is a proposal: read it, ask, revise it — do not implement it. Only after the
-  user gives an explicit go-ahead (`开始` / `做吧` / `approved`) does the line become
-  `- 批准：已批准 YYYY-MM-DD`, and only then are the plan's own stages in scope — nothing beyond
-  them. A mode switch in the tool, a reply that could be read either way, or a plan you wrote
-  yourself is **not** approval.
-- **`- 状态：` is progress, never permission.** `已复现，待修`, `Stage 1 已完成` and their like
+- **Approval is a field, not a feeling.** A new plan carries `- Approval: pending`. While that line
+  reads that way the plan is a proposal: read it, ask, revise it — do not implement it. Only after
+  the user gives an explicit go-ahead (a bare `approved`, or its one-word equivalent) does the line
+  become `- Approval: approved YYYY-MM-DD`, and only then are the plan's own stages in scope —
+  nothing beyond them. A mode switch in the tool, a reply that could be read either way, or a plan
+  you wrote yourself is **not** approval.
+- **`- Status:` is progress, never permission.** `reproduced, not fixed`, `Stage 1 done` and their like
   describe how far the work has got; they say nothing about whether you may start. Two fields, two
   meanings — do not collapse them, and never back-fill an approval into the status line.
 - Plans live in `docs/plans/YYYY-MM-DD-<topic>.md`. **Each plan belongs to its task: read others
   freely, but do not edit or merge someone else's** — add your own file instead.
 - **A live plan is a work order; a finished one is a record.** While stages remain, keep the plan
-  true for the next executor: update the `- 状态：` block (what is done, plus the commit hash),
+  true for the next executor: update the `- Status:` block (what is done, plus the commit hash),
   and if one of its decisions gets reversed, add a dated blockquote above that section
-  (`> **YYYY-MM-DD 改定：…**`) instead of rewriting it — the old text and any rejected option
+  (`> **YYYY-MM-DD revised: …**`) instead of rewriting it — the old text and any rejected option
   stay, or the next person proposes them again. Once every stage is done the plan is **frozen**:
   no retro-edits, a later reversal starts a new plan, and at most a one-line pointer is added to
   the old header. Re-amending finished plans on every reversal is what would make the
   `YYYY-MM-DD-` prefix meaningless. Precedents: `2026-10-09-github-api-surface-gaps.md` §2.1 (old
   comparison kept as §2.1.2) and §2.3 (live, amended in place, old text kept);
   `2026-10-09-primary-key-val-type.md` (finished — status block only, body untouched).
-- Plans are written for a downstream executor and must be self-contained: exact commands, paths,
-  mock shapes, and acceptance criteria.
+- Plans are written in English, for a downstream executor, and must be self-contained: exact
+  commands, paths, mock shapes, and acceptance criteria.
 - Multiple agents may work in this tree at the same time. Stage and commit only the files you
   changed — do not sweep someone else's in-flight edits into your commit. If files you did not
   touch show up as modified, leave them alone and say so.
+- **One edit may reach a frozen plan: a language change.** On 2026-11-17 every plan in
+  `docs/plans/` was translated from Chinese to English in a single pass, finished plans included,
+  at the owner's direction. Translation changes no decision, so it is the one exception to the
+  freeze above — and it is not licence to retro-edit anything else.

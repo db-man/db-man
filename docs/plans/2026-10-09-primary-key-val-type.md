@@ -1,89 +1,89 @@
-# packages/github 主键类型收口计划（`PrimaryKeyVal`）
+# packages/github primary key type consolidation plan (`PrimaryKeyVal`)
 
-- 日期：2026-10-09
-- 范围：`packages/github`（`@db-man/github`）
-- 状态：**Stage 1 / 2 / 4 已完成**（提交 `72d2ee3`，**尚未推送**）；Stage 3 按计划**不做**
-- 完成情况：用例 72 → 76（`GithubDb.test.ts` 净 +1、`utils.test.ts` +3）；覆盖率**与改前逐项相同**
-  （整体语句 97.42% / 分支 95.18% / 函数 98.18%，`utils.ts` 仍 100%），符合「纯类型收口」预期
-- 验收实测（2026-10-09，全部在最终态跑）：`tsc --noEmit --declaration false --emitDeclarationOnly false`
-  exit 0；`npx jest --coverage` 76 用例全绿；`npm run build -w packages/github` exit 0；
-  `npm test` 76 全绿。构建产物已刷新：`dist/GithubDb.d.ts` 的 `getRecordFileContentAndSha`
-  现在是 `PrimaryKeyVal`，`dist/utils.js` / `es6/utils.js` 里**没有** `types` 的 `require`（`import type` 已擦除）
-- 抽查实测结果：① 把 `GithubDb.ts` 的 `getRecordFileName(primaryKeyVal)` 换成 `` `${primaryKeyVal}.json` ``
-  → **`should sanitize a primary key that is not filename safe` 确实变红**（1 failed / 33 passed），
-  随后逐字节还原（`shasum` 与 `git diff | shasum` 双重比对一致）；② 删掉 `utils.ts` 的 `typeof === 'number'`
-  分支 → **76 用例仍全绿**，证实两分支行为等价、本条不是回归信号
-- 行号偏移（改动已发生，文内引用均为**改造前**行号）：`GithubDb.ts` 因 import 由 1 行变 7 行，
-  **第 2 行之后全部 +6**（135→141、138→144、271→277、275→281、330→336）；`utils.ts` 插入了
-  1 行 import + 1 行空行，**第 2 行之后全部 +2**（37→39、38→40）；`GithubDb.test.ts:148` **不受影响**
-- 遗留：`TODO.md` 的 3 条登记、`2026-10-07` 那份计划的状态更新、以及**本计划文档自身**，
-  已另成一个**文档提交**（紧随 `72d2ee3` 之后的那个提交），见 §9
-- 用户已选：**变体 2**（新增 `PrimaryKeyVal` 别名，三处签名统一用它）
-- 相关：`TODO.md` 里两条主键相关条目；`packages/components/src/components/StringFormField.tsx:59` 的既有 TODO
+- Date: 2026-10-09
+- Scope: `packages/github` (`@db-man/github`)
+- Status: **Stage 1 / 2 / 4 done** (commit `72d2ee3`, **not pushed**); Stage 3 is **not done**, by design
+- Outcome: 72 → 76 cases (`GithubDb.test.ts` net +1, `utils.test.ts` +3); coverage **identical item by item to before the change**
+  (overall statements 97.42% / branches 95.18% / functions 98.18%, `utils.ts` still 100%) — what a pure type consolidation predicts
+- Acceptance, measured (2026-10-09, all on the final state): `tsc --noEmit --declaration false --emitDeclarationOnly false`
+  exit 0; `npx jest --coverage` all 76 cases green; `npm run build -w packages/github` exit 0;
+  `npm test` 76 green. Build output refreshed: `getRecordFileContentAndSha` in `dist/GithubDb.d.ts`
+  is now `PrimaryKeyVal`, and `dist/utils.js` / `es6/utils.js` contain **no** `require` of `types` (`import type` is erased)
+- Spot check, measured: ① replace `getRecordFileName(primaryKeyVal)` in `GithubDb.ts` with `` `${primaryKeyVal}.json` ``
+  → **`should sanitize a primary key that is not filename safe` does go red** (1 failed / 33 passed),
+  then restored byte for byte (`shasum` and `git diff | shasum` both agree); ② delete the `typeof === 'number'`
+  branch in `utils.ts` → **all 76 cases still green**, confirming the two branches are behaviourally equivalent and that this is not a regression signal
+- Line offset (the change has landed; every in-document reference is a **pre-change** line number): `GithubDb.ts` went from 1 import line to 7,
+  so **everything after line 2 is +6** (135→141, 138→144, 271→277, 275→281, 330→336); `utils.ts` gained
+  1 import line + 1 blank line, so **everything after line 2 is +2** (37→39, 38→40); `GithubDb.test.ts:148` is **unaffected**
+- Left over: the 3 entries in `TODO.md`, the status update for the `2026-10-07` plan, and **this plan document itself**
+  went into a separate **docs commit** (the one right after `72d2ee3`), see §9
+- User chose: **variant 2** (add a `PrimaryKeyVal` alias, use it in all three signatures)
+- Related: the two primary-key entries in `TODO.md`; the existing TODO at `packages/components/src/components/StringFormField.tsx:59`
 
 ---
 
-## 0. 目标
+## 0. Goal
 
-把「主键值」这个概念在 `@db-man/github` 里收成**一个名字**，并把唯一写窄了的那一处签名改对。
+Collapse the concept "primary key value" into **one name** inside `@db-man/github`, and fix the one signature that was written too narrow.
 
-一句话概括改动性质：**纯类型收口 + 净新增 4 个测试用例**（共 5 个新 `it`，其中 1 个替换掉旧的那条；`GithubDb.test.ts` 净 +1、`utils.test.ts` +3）。不改运行时行为，不加防御分支。
+One line on the nature of the change: **a pure type consolidation plus a net +4 test cases** (5 new `it` in total, 1 of which replaces the old one; `GithubDb.test.ts` net +1, `utils.test.ts` +3). No runtime behaviour change, no defensive branches.
 
-## 1. 为什么要改（根因）
+## 1. Why (root cause)
 
-### 1.1 领域事实：主键列可以是 `STRING`，也可以是 `NUMBER`
+### 1.1 Domain fact: the primary column may be `STRING` or `NUMBER`
 
-这不是假设，仓库里有硬证据：
+This is not an assumption — the repo holds hard evidence:
 
-| 证据 | 位置 |
+| Evidence | Location |
 |---|---|
-| 测试夹具的主键列就是 `NUMBER` + `primary: true`，且该表 `large: true` | `packages/cli/__test_dbs_dir__/iam/dbcfg.json` |
-| 表数据里主键是 **JSON 数字** | `packages/cli/__test_dbs_dir__/iam/users.data.json`：`"userId": 1` |
-| 真实网络测试把 JS `number` 当主键用 | `packages/github/src/Github.tt.ts:19`：`userId: date.valueOf()` |
-| 仓库自己已经记过这条假设 | `packages/components/src/components/StringFormField.tsx:59`：<br>``// TODO why do we assume the type of primary column in a table is always `string`?`` |
+| The test fixture's primary column is `NUMBER` + `primary: true`, and that table is `large: true` | `packages/cli/__test_dbs_dir__/iam/dbcfg.json` |
+| The primary key in the table data is a **JSON number** | `packages/cli/__test_dbs_dir__/iam/users.data.json`: `"userId": 1` |
+| A real network test uses a JS `number` as a primary key | `packages/github/src/Github.tt.ts:19`: `userId: date.valueOf()` |
+| The repo has already recorded this assumption | `packages/components/src/components/StringFormField.tsx:59`: <br>``// TODO why do we assume the type of primary column in a table is always `string`?`` |
 
-### 1.2 现状：同一个概念有两种写法，其中一种是错的
+### 1.2 Today: one concept, two spellings, one of them wrong
 
-源码里 `grep "string | number"` 只有 **2 处**命中，都是主键（另有 3 处是构建产物，不算新增写法：`packages/github/dist/GithubDb.d.ts:73`、`packages/github/dist/utils.d.ts:10`，以及 `packages/components/lib/components/FieldWrapperForDetailPage.d.ts:22` 里一个无关的 PropTypes 类型）：
+In source, `grep "string | number"` has only **2 hits**, both primary keys (the other 3 hits are build output, not new spellings: `packages/github/dist/GithubDb.d.ts:73`, `packages/github/dist/utils.d.ts:10`, and an unrelated PropTypes type in `packages/components/lib/components/FieldWrapperForDetailPage.d.ts:22`):
 
-| 位置 | 现在的签名 | 对不对 |
+| Location | Current signature | Right? |
 |---|---|---|
-| `packages/github/src/utils.ts:37` `getRecordFileName` | `primaryKeyVal: string \| number` | 对 |
-| `packages/github/src/GithubDb.ts:135` `getRecordPath` | `primaryKeyVal: string \| number` | 对 |
-| `packages/github/src/GithubDb.ts:278` `getRecordFileContentAndSha` | `primaryKeyVal: string` | **错**（写窄了） |
+| `packages/github/src/utils.ts:37` `getRecordFileName` | `primaryKeyVal: string \| number` | yes |
+| `packages/github/src/GithubDb.ts:135` `getRecordPath` | `primaryKeyVal: string \| number` | yes |
+| `packages/github/src/GithubDb.ts:278` `getRecordFileContentAndSha` | `primaryKeyVal: string` | **wrong** (written too narrow) |
 
-补充：`GithubDb.ts:271` 的 JSDoc 写的是 `@param {string|number} primaryKeyVal`（该 JSDoc 块为 268–274 行；275 行是函数名那一行），与紧随其后的 TS 签名矛盾 —— 也就是**文档和代码都知道真相，只有签名写错了**。
+For the record: the JSDoc at `GithubDb.ts:271` says `@param {string|number} primaryKeyVal` (that JSDoc block is lines 268–274; line 275 is the function-name line), contradicting the TS signature immediately below it — that is, **the docs and the code both know the truth; only the signature is wrong**.
 
-### 1.3 危害：类型在说谎，下游只能靠猜绕过
+### 1.3 Cost: the type lies, so callers route around it by guessing
 
-`getRecordFileContentAndSha` 签名写窄的直接后果：任何想按**数字主键**读记录的地方都会撞 `TS2345`。
+The direct consequence of `getRecordFileContentAndSha`'s narrow signature: anything that wants to read a record by a **numeric primary key** hits `TS2345`.
 
-这不是纸上推演 —— 2026-10-09 补测时就真撞了一次：按计划传数字 `1`，`tsc` 直接报 TS2345，最后只能在测试里改传字符串 `'1'` 才通过。**一个正确的调用被类型系统拒绝**，这才是要修的点。
+This is not paper reasoning — it actually happened during the 2026-10-09 backfill: passing the number `1` as the plan said made `tsc` report TS2345, and the test only passed after switching to the string `'1'`. **A correct call was rejected by the type system** — that is the thing to fix.
 
-## 2. 范围
+## 2. Scope
 
-**做**：
+**In**:
 
-- `packages/github/src/types.ts`（新增 1 个类型）
-- `packages/github/src/GithubDb.ts`（2 处签名）
-- `packages/github/src/utils.ts`（1 处签名 + 1 行 import）
-- `packages/github/src/GithubDb.test.ts`、`packages/github/src/utils.test.ts`（4 个契约测试用例）
+- `packages/github/src/types.ts` (1 new type)
+- `packages/github/src/GithubDb.ts` (2 signatures)
+- `packages/github/src/utils.ts` (1 signature + 1 import line)
+- `packages/github/src/GithubDb.test.ts`, `packages/github/src/utils.test.ts` (4 contract test cases)
 
-**不做**（本次一个字都不碰；第 1–3 条已登记在根 `TODO.md`，第 4 条是仓库级配置改动、**未登记**）：
+**Out** (not one character touched this time; items 1–3 are already logged in the root `TODO.md`, item 4 is a repo-level config change and is **not logged**):
 
-1. 非 `split-table` 模式 + NUMBER 主键时，`row[primaryKey] === getUrlParams()[primaryKey]` 数字与字符串恒不相等 → 报 "item not found in db"
-2. CLI 用 `row[pk] + ''`、`@db-man/github` 用 `validFilename(String(x))`，两套文件名规则
-3. `DeleteFileType.message` 必填 vs `UpdateFileType.message` 可选
-4. 全仓开 `noImplicitAny`（**未登记**；与 Stage 3 是同一件事的两端）
+1. In non-`split-table` mode with a NUMBER primary key, `row[primaryKey] === getUrlParams()[primaryKey]` — number and string are never equal → "item not found in db"
+2. The CLI uses `row[pk] + ''`, `@db-man/github` uses `validFilename(String(x))` — two file-name rules
+3. `DeleteFileType.message` required vs `UpdateFileType.message` optional
+4. Turn on `noImplicitAny` repo-wide (**not logged**; the other end of the same thing as Stage 3)
 
-## 3. 变更清单（逐文件，带行号与 before/after）
+## 3. Change list (per file, with line numbers and before/after)
 
-### Stage 1 — 新增类型定义
+### Stage 1 — Add the type definition
 
-**文件**：`packages/github/src/types.ts`
-**位置**：文件末尾，紧跟 `DeleteFileType` 之后（该文件第 160–171 行已经是 `UpdateFileType` / `DeleteFileType` 所在处，是共享类型的家）
+**File**: `packages/github/src/types.ts`
+**Where**: end of file, right after `DeleteFileType` (lines 160–171 of that file already hold `UpdateFileType` / `DeleteFileType` — the home of shared types)
 
-**新增**：
+**Add**:
 
 ```ts
 /**
@@ -96,11 +96,11 @@
 export type PrimaryKeyVal = string | number;
 ```
 
-编译后果：**零运行时体积**。已实测 `dist/types.js` 只有 113 字节、内容是 `__esModule` 标记，没有实际代码；纯类型会被完全擦除。
+Compile consequence: **zero runtime footprint**. Measured: `dist/types.js` is only 113 bytes and holds just the `__esModule` marker, no real code; a pure type is erased entirely.
 
-### Stage 2 — 三处签名改用它
+### Stage 2 — Use it in the three signatures
 
-#### 2.1 `packages/github/src/GithubDb.ts:135`（行为不变，只把字面量换成名字）
+#### 2.1 `packages/github/src/GithubDb.ts:135` (behaviour unchanged, only the literal swapped for the name)
 
 ```ts
 // before
@@ -109,9 +109,9 @@ export type PrimaryKeyVal = string | number;
   getRecordPath(dbName, tableName, primaryKeyVal: PrimaryKeyVal) {
 ```
 
-`dbName` / `tableName` 保持隐式 `any` 不动 —— 与 Stage 3「不补显式参数类型」的决定一致，本行只做「字面量 → 类型名」的替换。
+`dbName` / `tableName` stay implicitly `any`, untouched — consistent with Stage 3's decision not to add explicit parameter types; this line does only the "literal → type name" replacement.
 
-#### 2.2 `packages/github/src/GithubDb.ts:275-280` ← **这一处才是修 bug**
+#### 2.2 `packages/github/src/GithubDb.ts:275-280` ← **this is the actual bug fix**
 
 ```ts
 // before
@@ -130,19 +130,19 @@ export type PrimaryKeyVal = string | number;
   ) {
 ```
 
-函数体（第 281–282 行 `getRecordPath(...)` + `getFileContentAndSha(...)`）**一行都不动**。
+The function body (lines 281–282, `getRecordPath(...)` + `getFileContentAndSha(...)`) — **not one line changes**.
 
 #### 2.3 `packages/github/src/utils.ts`
 
-**import**：该文件目前**没有任何 import** —— 第 1–20 行是注释块，第 28 行才是第一个导出。新 import 加在文件**最开头**（注释块之前）：
+**import**: the file has **no imports at all** today — lines 1–20 are a comment block, line 28 is the first export. Put the new import at the **very top** of the file (above the comment block):
 
 ```ts
 import type { PrimaryKeyVal } from './types';
 ```
 
-用 `import type` 的理由：类型导入会被擦除，不会给 `utils.js` 增加运行时 `require`；且将来若有人打开 `isolatedModules` 也不会出问题。（本包 TypeScript 4.9.5，`import type` 从 3.8 起支持；`packages/components` 已有 6 处先例。）
+Why `import type`: a type import is erased, so it adds no runtime `require` to `utils.js`; and if someone turns on `isolatedModules` later, it still works. (This package is on TypeScript 4.9.5; `import type` has been supported since 3.8; `packages/components` already has 6 precedents.)
 
-**签名**（第 37 行）：
+**Signature** (line 37):
 
 ```ts
 // before
@@ -151,9 +151,9 @@ export const getRecordFileName = (primaryKeyVal: string | number) => {
 export const getRecordFileName = (primaryKeyVal: PrimaryKeyVal) => {
 ```
 
-**函数体保留原样，不要合并分支**。第 38–41 行那个 `typeof primaryKeyVal === 'number'` 分支**不是死代码**（`GithubDb.test.ts:142/143` 分别覆盖两条分支），它正好把"两种类型都合法"写在了代码里。
+**Keep the body as is; do not merge the branches.** The `typeof primaryKeyVal === 'number'` branch on lines 38–41 is **not dead code** (`GithubDb.test.ts:142/143` cover the two branches separately), and it is exactly what writes "both types are legal" into the code.
 
-**GithubDb.ts 的 import**（第 3 行）追加 `PrimaryKeyVal`：
+**The `GithubDb.ts` import** (line 3) — append `PrimaryKeyVal`:
 
 ```ts
 // before
@@ -168,31 +168,31 @@ import {
 } from './types';
 ```
 
-> 注：该 import 不按字母序，原文件就不是按字母序排的，跟随原顺序在末尾追加即可。
+> Note: this import is not alphabetical, and the original file was never sorted, so follow the existing order and append at the end.
 >
-> 为什么这里用普通 `import`、而 2.3 的 `utils.ts` 用 `import type`：这一行本来已经混着 `DatabaseMap` / `DatabaseSchema` / `UpdateFileType` / `DbTable` 四个纯类型，全走普通 `import`；追加一个名字只需改这**一条 import 语句**。之所以上面写成折行的 7 行，是因为加上 `PrimaryKeyVal` 后整条 94 列，超出本仓通行的 80 列（本仓 `max-len` 是 off、也没装 prettier，所以单行同样合法，写折行只是跟随本文件的既有排版）。把它们拆成 `import type` 会多改一处、却没有任何行为差别。**不要为了"两处写法一致"去拆这一行。**
+> Why a plain `import` here but `import type` in `utils.ts` in 2.3: this line already mixes four pure types — `DatabaseMap` / `DatabaseSchema` / `UpdateFileType` / `DbTable` — all via a plain `import`; adding one name touches only this **one import statement**. The reason the above is written as 7 wrapped lines is that with `PrimaryKeyVal` the whole line is 94 columns, past the 80 this repo usually holds to (this repo has `max-len` off and no prettier, so a single line is equally legal; the wrap only follows the file's existing layout). Splitting them into `import type` would touch one more place for zero behavioural difference. **Do not split this line just to make "the two spellings agree".**
 
-### Stage 3（可选，**默认不做**）
+### Stage 3 (optional, **not done by default**)
 
-给 `GithubDb.ts` 里**其余仍依赖隐式 `any` 的入参**补显式类型（根 `tsconfig.json` 只开了 `strictNullChecks`，没有 `noImplicitAny`）。注意：下列函数本计划其余部分**都不改**，所以这一段是独立的整洁工作，不是 Stage 2 的配套：
+Give explicit types to the **remaining inputs in `GithubDb.ts` that still rely on implicit `any`** (the root `tsconfig.json` enables only `strictNullChecks`, not `noImplicitAny`). Note: the rest of this plan **does not touch** the functions below, so this section is independent tidying, not a companion to Stage 2:
 
 - `getDataPath(dbName: string, tableName: string)`
 - `getInsightsPath(dbName: string, tableName: string)`
 - `getDataUrl(dbName: string, tableName: string)`
-- `updateRecordFile(dbName: string, tableName: string, primaryKey: string, record, sha)` —— ⚠️ 注意 `primaryKey` 这里是**列 id**（函数体第 330 行做的是 `record[primaryKey]`），不是主键值，所以类型是 `string` 而不是 `PrimaryKeyVal`
-- `deleteRecordFile(dbName: string, tableName: string, primaryKeyVal: PrimaryKeyVal, sha)` —— 这里才是**主键值**
+- `updateRecordFile(dbName: string, tableName: string, primaryKey: string, record, sha)` — ⚠️ note that `primaryKey` here is a **column id** (the body does `record[primaryKey]` at line 330), not a primary key value, so the type is `string` and not `PrimaryKeyVal`
+- `deleteRecordFile(dbName: string, tableName: string, primaryKeyVal: PrimaryKeyVal, sha)` — this one is a **primary key value**
 
-⚠️ 做 Stage 3 之前必须知道：`updateRecordFile` / `deleteRecordFile` 的调用方在 `packages/components`，补了类型后如果那边传的不是 `string`，`tsc` 会在**另一个包**报错。所以 Stage 3 的验收必须多跑一条针对 `packages/components` 的类型检查（见 §5 第 5 条）。
+⚠️ Before doing Stage 3 you must know: callers of `updateRecordFile` / `deleteRecordFile` live in `packages/components`; once typed, if they pass something that is not a `string`, `tsc` fails in **another package**. So Stage 3's acceptance must add one type check aimed at `packages/components` (see §5 item 5).
 
-**建议**：先不做。本计划的价值在 Stage 2.2 那一行，Stage 3 是顺手的整洁工作，容易把 diff 撑大、把"改了什么"讲不清。
+**Recommendation**: don't do it yet. This plan's value is the one line in Stage 2.2; Stage 3 is incidental tidying that easily inflates the diff and makes "what changed" hard to state.
 
-### Stage 4 — 测试（净 +4 个用例：改写旧的那条 + 新增 3 个）
+### Stage 4 — Tests (net +4 cases: rewrite the old one + add 3)
 
-#### 4.1 `packages/github/src/GithubDb.test.ts`，改写 `describe('getRecordFileContentAndSha')`
+#### 4.1 `packages/github/src/GithubDb.test.ts`, rewrite `describe('getRecordFileContentAndSha')`
 
-现状（第 275–293 行）：只有 1 个 `it`，传字符串 `'1'`，注释里写着含糊的 `see the registered issue in the report`。
+Today (lines 275–293): a single `it`, passing the string `'1'`, with a vague `see the registered issue in the report` in the comment.
 
-**替换为**：
+**Replace with**:
 
 ```ts
   describe('getRecordFileContentAndSha', () => {
@@ -236,19 +236,19 @@ import {
   });
 ```
 
-`1744820403529` 取自 `UpdatePage/index.tsx:85` 的示例 URL（`?userId=1744820403529`），不是随便编的数。
+`1744820403529` comes from the example URL in `UpdatePage/index.tsx:85` (`?userId=1744820403529`), not an invented number.
 
-⚠️ **这两条测试是本计划的回归信号**：改之前，第二条会因为 `tsc` 报 TS2345 而无法通过类型检查（jest 用 babel 转译不会报，但 `npm run build` 会红——见 §5）。
+⚠️ **These two tests are this plan's regression signal**: before the change, the second one cannot pass type checking because `tsc` reports TS2345 (jest transpiles with babel and won't complain, but `npm run build` goes red — see §5).
 
-#### 4.2 `packages/github/src/utils.test.ts`，新增 `describe('getRecordFileName')`
+#### 4.2 `packages/github/src/utils.test.ts`, add `describe('getRecordFileName')`
 
-该文件现在只有 `formatDate` 一个 describe（9 行）。import 改成：
+The file now has only one describe, `formatDate` (9 lines). Change the import to:
 
 ```ts
 import { formatDate, getRecordFileName } from './utils';
 ```
 
-**追加**（以下期望值全部是 2026-10-09 用构建产物 `dist/utils.js` 实测得到的，不是推断）：
+**Append** (every expected value below was measured on 2026-10-09 against the build output `dist/utils.js`, not inferred):
 
 ```ts
 describe('getRecordFileName', () => {
@@ -274,69 +274,69 @@ describe('getRecordFileName', () => {
 });
 ```
 
-## 4.5 预期产出规模
+## 4.5 Expected size
 
-用例数：**72 → 76**（`GithubDb.test.ts` 净 +1，`utils.test.ts` +3）。
+Case count: **72 → 76** (`GithubDb.test.ts` net +1, `utils.test.ts` +3).
 
-逐文件的行数变化不预估 —— 以执行后的 `git diff --stat` 为准。
+Per-file line deltas are not estimated — `git diff --stat` after execution is the source of truth.
 
-## 5. 验收（必须全过）
+## 5. Acceptance (all must pass)
 
-在 `packages/github` 下依次执行：
+Run in order under `packages/github`:
 
 ```sh
-# 1. 类型检查 —— 测试文件也在 tsconfig include 里，会一起被检查
+# 1. Type check — test files are in tsconfig include too, so they get checked as well
 npx tsc --noEmit --declaration false --emitDeclarationOnly false
 
-# 2. 测试 + 覆盖率
+# 2. Tests + coverage
 npx jest --coverage --coverageReporters=text
 
-# 3. 构建 —— 两个 push 触发的 workflow 都会先 build 这个包，所以它必须绿
+# 3. Build — both push-triggered workflows build this package first, so it must be green
 cd ../.. && npm run build -w packages/github
 
-# 4. 本包在 CI 里的对应入口（CI 另外还跑 components 的 test/coverage 与 Cypress E2E，与本计划无关）
+# 4. This package's CI entry point (CI also runs components test/coverage and Cypress E2E, unrelated to this plan)
 cd packages/github && npm test
 
-# 5. 仅当执行了 Stage 3 时跑：在 packages/components 里暴露类型错误。
-#    components 的 tsconfig 带 emitDeclarationOnly，所以不能加 --noEmit（会被 TS5053 挡掉）。
-#    下面这条 2026-10-09 实测 exit 0、约 11 秒，产物写在 /tmp，比全仓构建便宜得多
+# 5. Only if Stage 3 was done: surface type errors in packages/components.
+#    components' tsconfig carries emitDeclarationOnly, so --noEmit cannot be added (TS5053 blocks it).
+#    The command below measured exit 0 on 2026-10-09, about 11 seconds, output under /tmp — far cheaper than a full build
 cd packages/components && npx tsc --emitDeclarationOnly --declaration --outDir /tmp/dbm-comp-types
 
-# 5b. 想走完整链路（babel + tsc，数分钟）时才跑：
+# 5b. Only when you want the full chain (babel + tsc, minutes):
 # cd ../.. && npm run build
 ```
 
-> 为什么 build 必须绿：`test.yml` 与 `cypress.yml` **都在 push 时触发**（`.github/workflows/` 下另外 4 个只有 `workflow_call`，push 不跑），且**都**先执行 `npm run build -w packages/github` —— 前者接着跑 `npm test`，后者接着跑 Cypress E2E。而 `tsconfig.json` 的 `include` 是 `src/**/*.ts`，tsc 会把 `*.test.ts` 一并类型检查，所以测试文件里的类型错误会让**两条流水线同时变红**，不依赖人盯。
+> Why the build must be green: `test.yml` and `cypress.yml` **both trigger on push** (the other 4 under `.github/workflows/` are `workflow_call` only and do not run on push), and **both** run `npm run build -w packages/github` first — the former then runs `npm test`, the latter then runs Cypress E2E. And `tsconfig.json`'s `include` is `src/**/*.ts`, so tsc type-checks `*.test.ts` along with everything else; a type error in a test file therefore makes **both pipelines go red at once**, no human watch needed.
 
-**覆盖率不得下降**（改造前实测基线）：
+**Coverage must not drop** (measured pre-change baseline):
 
-| 指标 | 基线 |
+| Metric | Baseline |
 |---|---|
-| `Github.ts` 语句 | 96.29%（分支 93.33，函数 100） |
-| `GithubDb.ts` 语句 | 98.66%（分支 97.05，函数 100） |
-| `utils.ts` 语句 | 100% |
-| 包整体语句 | 97.42%（分支 95.18，函数 98.18） |
-| 用例数 | 72 |
+| `Github.ts` statements | 96.29% (branches 93.33, functions 100) |
+| `GithubDb.ts` statements | 98.66% (branches 97.05, functions 100) |
+| `utils.ts` statements | 100% |
+| Package overall statements | 97.42% (branches 95.18, functions 98.18) |
+| Case count | 72 |
 
-注意：本包**没有** `coverageThreshold`；CI 里的 `--coverage` 步骤只针对 `@db-man/components`（`npm run test:coverage -w packages/components`，其 `package.json` 里有闸门），**本包不跑**。所以本包的覆盖率只能靠人比对上表，不会自动拦。
+Note: this package has **no** `coverageThreshold`; the `--coverage` step in CI targets only `@db-man/components` (`npm run test:coverage -w packages/components`, whose `package.json` carries the gate) — **this package does not run it**. So this package's coverage can only be compared by hand against the table above; nothing blocks automatically.
 
-### 反脆弱抽查（至少 1 条）
+### Anti-fragility spot check (at least 1)
 
-把 `GithubDb.ts:138` 里 `getRecordFileName(primaryKeyVal)` 换成直接模板串 `` `${primaryKeyVal}.json` ``（即假装"主键值永远是文件名安全的"），跑 `npx jest`：
+Replace `getRecordFileName(primaryKeyVal)` at `GithubDb.ts:138` with a direct template string `` `${primaryKeyVal}.json` `` (i.e. pretend "a primary key value is always filename safe") and run `npx jest`:
 
-**预期**：`GithubDb.test.ts` 里 `should sanitize a primary key that is not filename safe`（第 148 行）**变红**。
+**Expected**: `should sanitize a primary key that is not filename safe` in `GithubDb.test.ts` (line 148) **goes red**.
 
-确认变红后**把生产代码精确还原**，并用 `git diff` 与逐文件 `shasum` 双重确认还原干净（见 2026-10-09 的实践：`git diff` 为空还不够，要跟 `HEAD` 逐字节比）。
+After confirming it goes red, **restore the production code exactly**, and confirm the restore with both `git diff` and a per-file `shasum` (see the 2026-10-09 practice: an empty `git diff` is not enough — compare byte for byte against `HEAD`).
 
-### 一条**预期不会变红**的抽查（先说明，免得被误判成测试漏洞）
+### One spot check that is **expected not to go red** (stated up front so it is not mistaken for a test gap)
 
-把 `utils.ts:38` 的 `typeof primaryKeyVal === 'number'` 分支删掉、直接写成 `validFilename(String(primaryKeyVal))` —— **测试仍然全绿**。
+Delete the `typeof primaryKeyVal === 'number'` branch at `utils.ts:38` and write `validFilename(String(primaryKeyVal))` directly — **the tests are still all green**.
 
-这不是测试的漏洞，而是两条分支在行为上**完全等价**（两者最终都执行 `validFilename(String(v))`）。该分支的价值是**表达领域事实**（"两种类型都合法"），不是制造行为差异。所以：**不要把这条当成回归信号**。
+That is not a test gap: the two branches are **completely equivalent** in behaviour (both end up running `validFilename(String(v))`). The branch's value is **expressing a domain fact** ("both types are legal"), not creating a behavioural difference. So: **do not read this one as a regression signal**.
 
-## 6. 提交
+## 6. Commit
 
-单独一个提交（不夹带任何其他改动），建议的 message：
+One commit on its own (nothing else smuggled in), suggested message:
 
 ```
 Type primary key values as string | number across @db-man/github
@@ -358,9 +358,9 @@ produce the same file name, and that getRecordFileContentAndSha accepts
 both.
 ```
 
-## 7. 执行前的前置核对
+## 7. Pre-flight checks
 
-开工前先跑，确认仓库没被其他 agent 改过：
+Run these before starting, to confirm no other agent has touched the repo:
 
 ```sh
 git status --short packages/github/src
@@ -368,32 +368,32 @@ git log --oneline -3
 grep -n "primaryKeyVal:" packages/github/src/GithubDb.ts packages/github/src/utils.ts
 ```
 
-预期：
+Expected:
 
-- `git status --short packages/github/src` **必须无输出**。这是硬条件 —— 源码被别人动过就停下看 diff。
-- 整仓 `git status --short` 此刻**不一定干净**。2026-10-09 复核（HEAD `e6b6a1b`）时正好是这 3 行：
-  `M TODO.md`、`M docs/plans/2026-10-07-github-ut-coverage.md`（本系列自己的未提交改动），
-  以及 `?? docs/plans/2026-10-09-primary-key-val-type.md`（**本计划文档自身，未跟踪**）。
-  这不是异常，但**这 3 项都不许混进本次提交**。
-- grep 的**全部输出就是 3 行**：`GithubDb.ts:135` 与 `utils.ts:37` 是 `string | number`，`GithubDb.ts:278` 是 `string`。另外两处 JSDoc（`GithubDb.ts:132`、`:271`）写的是 `@param {string|number} primaryKeyVal`，**不含冒号，不会被这条 grep 匹配** —— 别因为只看到 3 行就以为 JSDoc 不存在。
+- `git status --short packages/github/src` **must print nothing**. This is a hard condition — if someone else touched the source, stop and read the diff.
+- A repo-wide `git status --short` is **not necessarily clean** right now. On the 2026-10-09 review (HEAD `e6b6a1b`) it was exactly these 3 lines:
+  `M TODO.md`, `M docs/plans/2026-10-07-github-ut-coverage.md` (this series' own uncommitted changes),
+  and `?? docs/plans/2026-10-09-primary-key-val-type.md` (**this plan document itself, untracked**).
+  That is not abnormal, but **none of these 3 may be mixed into this commit**.
+- **The entire grep output is 3 lines**: `GithubDb.ts:135` and `utils.ts:37` are `string | number`, `GithubDb.ts:278` is `string`. The other two JSDoc spots (`GithubDb.ts:132`, `:271`) say `@param {string|number} primaryKeyVal`, which **contains no colon and will not match this grep** — don't conclude the JSDoc isn't there just because you see only 3 lines.
 
-**若源码那几行与预期不符就停下来先看 diff**，不要照着本计划盲改行号。
+**If those source lines do not match the expectation, stop and read the diff first**; do not blind-edit line numbers from this plan.
 
-## 8. 待拍板
+## 8. Awaiting a decision
 
-- **D-A：已决定「不加」**（2026-10-09 复核后撤回）。原拟在 `AGENTS.md` 的 Gotchas 加一条主键领域不变量，理由不成立：
-  判据是「**写错了，编译器和测试会不会当场拦住**」——
-  「主键列可以是 `STRING` 或 `NUMBER`」已由 `types.ts:20` 的 `DbColumnType` 与 `DbColumn.primary` 的 JSDoc
-  表达，`packages/components/DOC.md:78` 也指了路，属于「读代码就能看出来」，不该进 `AGENTS.md`；
-  「URL 查询参数永远是字符串、别用 `===` 比」则是 `TODO.md` 里那条 bug 的**修法**，修时顺手定。
-  本质：**这条本来是用文档去补类型的窟窿，而窟窿由本计划（代码）堵。** `AGENTS.md` 保持 117 行不动（2026-10-09 实测，与 HEAD 一致）。
-- **D-B**：Stage 3（补显式参数类型）做不做，**默认不做**。
+- **D-A: decided "don't add"** (withdrawn after the 2026-10-09 review). The original idea was to add a primary-key domain invariant to the Gotchas in `AGENTS.md`; the rationale does not hold:
+  The test is "**if you get it wrong, do the compiler and the tests catch it on the spot**" —
+  "the primary column may be `STRING` or `NUMBER`" is already expressed by `DbColumnType` at `types.ts:20` and the `DbColumn.primary` JSDoc,
+  and `packages/components/DOC.md:78` points the way; it falls under "you can see it by reading the code" and does not belong in `AGENTS.md`;
+  "a URL query parameter is always a string, never compare with `===`" is the **fix** for that bug in `TODO.md`, settled in passing while fixing it.
+  In essence: **this was patching a type hole with docs, and the hole is being plugged by this plan (code).** `AGENTS.md` stays at 117 lines, untouched (measured 2026-10-09, matches HEAD).
+- **D-B**: whether to do Stage 3 (explicit parameter types) — **not done by default**.
 
-## 9. 边界纪律
+## 9. Boundaries
 
-- `docs/plans/` 下其他计划（`2026-10-07-components-ut-coverage.md`、`2026-10-07-github-ut-coverage.md`）只读不改
-- 工作区可能同时有其他 agent 的在途改动。**代码提交只暂存那 5 个源文件**；
-  文档（本计划、`TODO.md` 登记、`2026-10-07` 状态更新）另成一个**文档提交**，
-  两者不许混入对方（"别混进代码提交" ≠ "不提交" —— 后者会让文件只存在于本机，
-  对其他人和别的 agent 等于不存在）
-- 不做 `git add .`、不做 `git add -A`
+- Other plans under `docs/plans/` (`2026-10-07-components-ut-coverage.md`, `2026-10-07-github-ut-coverage.md`) are read-only
+- The working tree may hold other agents' in-flight edits. **Stage only those 5 source files for the code commit**;
+  docs (this plan, the `TODO.md` entries, the `2026-10-07` status update) form a separate **docs commit**,
+  and neither may absorb the other ("don't mix it into the code commit" ≠ "don't commit" — the latter leaves the file existing only on this machine,
+  which for other people and other agents means it does not exist)
+- No `git add .`, no `git add -A`

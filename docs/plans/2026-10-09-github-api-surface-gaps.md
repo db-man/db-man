@@ -1,364 +1,364 @@
-# packages/github 公开 API 面缺口补齐计划
+# Plan: closing the gaps in `packages/github`'s public API surface
 
-- 日期：2026-10-09
-- 范围：`packages/github`（`@db-man/github`），连带少量 `packages/components` 调用点
-- 状态：**Stage 1.1、1.2 已完成并合并**（1.1 = PR #1 / 合并提交 `006919f`；1.2 = PR #2 /  
-  合并提交 `a1f71bb`，CI 绿）。**Stage 2.1 的行级 API 已在 V2 侧实现**（2026-10-11，形态见 §2.1.1；
-  portal 迁移到 V2 仍未做，所以那 5 处 `isSplitTable()` 还在）。**Stage 1.4 的 V2 侧已完成**（2026-10-17：
-  `GithubV2` 的 `createFile` / `saveFile` / `deleteFile` 改成 `message` 必填、删掉三个默认值；V1 侧未动，
-  故该节推荐的“选项 1”今后只适用于 V1）。Stage 1.3、Stage 2 的其余子项与 Stage 3 **未开工**
-- 行号基准：2026-10-09 23:00 的工作区状态（`packages/github` 的 `tsconfig.include` 是  
-  `./src/**/*.ts`，测试文件与源码同目录，改动会让行号漂移——引用行号前先 `grep -nE` 复核）
-- 前置：`docs/plans/2026-10-09-primary-key-val-type.md`（主键类型收口 `PrimaryKeyVal`）  
-  **已完成并推送**（提交 `72d2ee3`，CI 绿）。本计划承接它留下的空档，不重复它的内容
-- 相邻但**不属于本计划**：`docs/plans/2026-10-07-github-ut-coverage.md`（写路径单测 + mock 形状）。  
-  按 `AGENTS.md` 的 Boundaries，别人的计划只能读，不得编辑或合并——本计划只引用它
-
----
-
-## 0. 目标
-
-一句话：**把 `@db-man/github` 从「文件级读写器」补成「consumer 能真正当数据库用」的 API。**
-
-判定"够不够"的口径（本计划采用）：一个 consumer 想操作 db 数据时，**不需要自己实现数据库语义**  
-（行身份、读-改-写、冲突处理、目录编目），只调用库即可完成。按这个口径，当前差距集中在  
-Stage 1 / Stage 2；Stage 3 是可选的扩展与一致性。
+- Date: 2026-10-09
+- Scope: `packages/github` (`@db-man/github`), plus a few call sites in `packages/components`
+- Status: **Stage 1.1 and 1.2 are done and merged** (1.1 = PR #1 / merge commit `006919f`; 1.2 = PR #2 /  
+  merge commit `a1f71bb`, CI green). **The Stage 2.1 row-level API is implemented on the V2 side** (2026-10-11, shape in §2.1.1;
+  the portal migration to V2 is still not done, so those 5 `isSplitTable()` sites remain). **The V2 side of Stage 1.4 is done** (2026-10-17:
+  `GithubV2`'s `createFile` / `saveFile` / `deleteFile` were changed so `message` is required and the three defaults were deleted; the V1 side is untouched,
+  so the "Option 1" this section recommends now applies to V1 only). Stage 1.3, the remaining Stage 2 sub-items and Stage 3 are **not started**
+- Line-number baseline: the workspace state at 2026-10-09 23:00 (`packages/github`'s `tsconfig.include` is  
+  `./src/**/*.ts`; test files sit next to the source, so an edit shifts line numbers — re-check with `grep -nE` before quoting one)
+- Prerequisite: `docs/plans/2026-10-09-primary-key-val-type.md` (narrowing the primary key type to `PrimaryKeyVal`)  
+  is **done and pushed** (commit `72d2ee3`, CI green). This plan picks up the gap it left and does not repeat its content
+- Adjacent but **not part of this plan**: `docs/plans/2026-10-07-github-ut-coverage.md` (write-path unit tests + mock shapes).  
+  Per the Boundaries in `AGENTS.md`, someone else's plan is read-only — never edit or merge it. This plan only cites it
 
 ---
 
-## 1. 根因
+## 0. Goal
 
-### 1.1 公开 API 面现状
+In one line: **turn `@db-man/github` from a "file-level reader/writer" into an API a consumer can genuinely use as a database.**
 
-`packages/github/src/index.ts` 导出 8 项：`types`、`contants`、`Github`、`GithubDb`、`GithubV2`、  
-`GithubDbV2`、`utils`、`insightsUtils`。（本节写于 2026-10-09，当时只有 6 项；两个 V2 类是  
-2026-10-10 的提交 `ee0e476` 加进来的，`src/index.test.ts` 已把出口钉住——见 §2.1 的改定。）  
-其中真正的数据操作面：
-
-| 类          | 方法                                                                                                                                                                        | 性质                      |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `Github`   | `getGitHubUrl`、`getBlob`、`getBlobContentAndSha`、`getContentByPath`、`getContentByPathV2`、`getFileContentAndSha`、`getPlainTextByPath`、`updateFile`、`deleteFile`、`getDbsCfg` | 单仓**文件级**读写（octokit 包装） |
-| `GithubDb` | 10 个纯路径/URL 拼装 + 14 个数据操作                                                                                                                                                 | **数据库语义层**，但见 §1.2      |
-
-`GithubDb` 的 23 个方法里有 10 个只是拼路径字符串（`get*Path` / `get*Url`），所以真正的  
-"数据操作"只有 14 个：`getTableSchema`、`isLargeTable`、`getTableRows`、`getTableInsights`、  
-`getRecordFileContentAndSha`、`getDbViewScriptFileContentAndSha`、`updateTableFile`、  
-`updateRecordFile`、`deleteRecordFile`、`getDbTablesSchemaAsync`、`getDbTablesSchemaV2Async`、  
-`createDatabaseSchema`、`updateDatabaseSchema`、`createTableSchema`。
-
-### 1.2 四块缺口（每条都有现场证据）
-
-| #  | 缺口                                                                            | 证据（file:line）                                                                                                                                                                                                        |
-| -- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G1 | **normal 模式没有行级 API**。写一行 = 读全表 → 前端改数组 → 带 sha 覆写全表；**删一行在 normal 模式下根本做不到** | `components/.../CreatePage.tsx:110-131`、`components/.../UpdatePage/index.tsx:109-120`（两处各手写一遍 read-modify-write）；`UpdatePage/index.tsx:56-62`（删行只支持 split-table）                                                     |
-| G2 | **没有目录/编目 API**。"有哪些 db / 哪些 table"由 portal 自己列目录 + 逐个读 `dbcfg.json` 拼出来      | `components/src/pages/Settings/helpers.ts:8-55`（`loadDbsSchemaAsync`）；`components/.../PageHeaderContent.tsx:12` 留了同一条 TODO                                                                                           |
-| G3 | **写操作无法留痕**。commit message / committer / author 全是硬编码 `db-man-bot`            | `Github.ts:20-28`（常量）、`GithubDb.ts:324,341,356,366,381,423`（每条写路径的固定 message）。而 `getTableInsights` 恰恰是从 git log 提炼价值的（`InsightsPage.tsx:17`）                                                                         |
-| G4 | **错误契约三套并存**，409 不可编程处理                                                       | `Github.ts:119-155`（抛带 `.cause` 的 Error）vs `Github.ts:162-206`（返回 `[err, data]` 元组）vs `Github.ts:213-245`（抛裸 Error）；`Github.ts:336,378` 的 409 只 `throw new Error('DBMERR_*_409_CONFLICT')`，**不挂 `.cause`、不挂 status** |
-
-### 1.3 消费方分布（决定"改签名"的风险等级）
-
-`-E` 实测（`grep -nE`，勿用 `\|` 交替，BSD grep 下会假阴性——本计划开工当天就踩过一次）：
-
-| 方法                                                          | 跨包消费点                                                                         | 结论                     |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------- |
-| `getContentByPath`                                          | `components/src/pages/Settings/helpers.ts:11`                                 | **有外部消费者**，改行为需谨慎      |
-| `getFileContentAndSha`                                      | `components/src/pages/Settings/helpers.ts:28`                                 | 有外部消费者                 |
-| `getDbsCfg`                                                 | `components/src/pages/Settings/helpers.ts:134`（直接用 `Github` 实例，不经 `GithubDb`） | 有外部消费者                 |
-| `getContentByPathV2`                                        | 无。只有定义 + 它自己的测试                                                               | **死代码**（见 §5）          |
-| `getPlainTextByPath`、`getBlobContentAndSha`                 | 无（仅 `GithubDb` 内部 + 库内测试）                                                     | 内部方法，改起来自由             |
-| `updateFile`、`deleteFile`                                   | 仅 `GithubDb` 内部                                                               | 内部方法                   |
-| `isLargeTable`、`getTableSchema`                             | 无（仅库内 + 测试）                                                                   | 内部方法                   |
-| `getTableRows`                                              | 19 处（List/Create/Update/Get/Query/View/Schema 各页）                             | **最热路径**，任何签名改动都是大面积破坏 |
-| `updateTableFile` / `updateRecordFile` / `deleteRecordFile` | 13 / 9 / 6 处                                                                  | 热路径                    |
-
-补充：`components/src/contexts/commonPage.ts:13,51,60` 有整块**被注释掉的** `GithubDbType` 手写副本  
-——历史遗留，说明 consumer 曾经重复定义过库的类型。
+The bar for "enough" (the one this plan adopts): when a consumer wants to operate on db data, it **must not implement database semantics itself**  
+(row identity, read-modify-write, conflict handling, cataloguing) — calling the library must be enough. Against that bar, the gaps cluster in  
+Stage 1 / Stage 2; Stage 3 is optional extension and consistency.
 
 ---
 
-## 2. 开工前必须先定的三件事
+## 1. Root cause
 
-### 2.1 行级 API 的形态
+### 1.1 Current state of the public API surface
 
-> **2026-10-11 改定：本节结论已被取代。** 下表"结论"列的"**采纳方案 C（调用方分派、库只补 normal 侧）**"
-> **作废**；改定为**在库内按构造注入的 `dbModes` 分派**，落点 `GithubDbV2`——即原方案 A 的 V2 版本。
-> §3 Stage 2.1 那份 `insertRow` / `updateRow` / `deleteRow` 签名同样作废（该节已加指针）。
-> 下表保留作留痕。
+`packages/github/src/index.ts` exports 8 items: `types`, `contants`, `Github`, `GithubDb`, `GithubV2`,  
+`GithubDbV2`, `utils`, `insightsUtils`. (This section was written on 2026-10-09, when there were only 6; the two V2 classes came in with commit  
+`ee0e476` on 2026-10-10, and `src/index.test.ts` now pins the exports — see the revision in §2.1.)  
+The actual data-operation surface:
 
-#### 2.1.1 改定后的设计（2026-10-11）
+| Class      | Methods                                                                                                                                                                                                                                  | Nature                                                  |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `Github`   | `getGitHubUrl`, `getBlob`, `getBlobContentAndSha`, `getContentByPath`, `getContentByPathV2`, `getFileContentAndSha`, `getPlainTextByPath`, `updateFile`, `deleteFile`, `getDbsCfg`                                                         | single-repo **file-level** read/write (octokit wrapper) |
+| `GithubDb` | 10 pure path/URL builders + 14 data operations                                                                                                                                                                                            | **database semantics layer**, but see §1.2              |
 
-**为什么"库内分派"这次成立** —— 原否 A 的三条理由在 V2 下逐条失效：
+Of `GithubDb`'s 23 methods, 10 only assemble path strings (`get*Path` / `get*Url`), so the real  
+"data operations" number 14: `getTableSchema`, `isLargeTable`, `getTableRows`, `getTableInsights`,  
+`getRecordFileContentAndSha`, `getDbViewScriptFileContentAndSha`, `updateTableFile`,  
+`updateRecordFile`, `deleteRecordFile`, `getDbTablesSchemaAsync`, `getDbTablesSchemaV2Async`,  
+`createDatabaseSchema`, `updateDatabaseSchema`, `createTableSchema`.
 
-| 原否决理由（见下表"问题"列） | V2 下为什么失效 |
+### 1.2 The four gaps (each with evidence from the code)
+
+| #  | Gap                                                                                                                                               | Evidence (file:line)                                                                                                                                                                                                                                                      |
+| -- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1 | **normal mode has no row-level API**. Writing one row = read the whole table → the frontend edits the array → overwrite the whole table with the sha; **deleting one row is simply impossible in normal mode** | `components/.../CreatePage.tsx:110-131`, `components/.../UpdatePage/index.tsx:109-120` (read-modify-write hand-written once in each); `UpdatePage/index.tsx:56-62` (row deletion supported for split-table only)                                                            |
+| G2 | **No directory/catalogue API**. "Which dbs / which tables exist" is assembled by the portal listing directories itself and reading `dbcfg.json` one by one | `components/src/pages/Settings/helpers.ts:8-55` (`loadDbsSchemaAsync`); `components/.../PageHeaderContent.tsx:12` carries the same TODO                                                                                                                                     |
+| G3 | **Writes leave no trace**. commit message / committer / author are all the hard-coded `db-man-bot`                                                 | `Github.ts:20-28` (the constants), `GithubDb.ts:324,341,356,366,381,423` (the fixed message on every write path). And `getTableInsights` derives its whole value from the git log (`InsightsPage.tsx:17`)                                                                  |
+| G4 | **Three error contracts coexist**; a 409 cannot be handled programmatically                                                                        | `Github.ts:119-155` (throws an Error with `.cause`) vs `Github.ts:162-206` (returns an `[err, data]` tuple) vs `Github.ts:213-245` (throws a bare Error); the 409s at `Github.ts:336,378` only `throw new Error('DBMERR_*_409_CONFLICT')` — **no `.cause`, no status**      |
+
+### 1.3 Consumer distribution (this sets the risk level of a signature change)
+
+Measured with `-E` (`grep -nE`; do not use `\|` alternation — it false-negatives under BSD grep, hit once on this plan's first day):
+
+| Method                                                      | Cross-package consumers                                                                                     | Verdict                                                   |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `getContentByPath`                                          | `components/src/pages/Settings/helpers.ts:11`                                                                | **has external consumers**; changing behaviour needs care |
+| `getFileContentAndSha`                                      | `components/src/pages/Settings/helpers.ts:28`                                                                | has external consumers                                    |
+| `getDbsCfg`                                                 | `components/src/pages/Settings/helpers.ts:134` (uses a `Github` instance directly, not through `GithubDb`)   | has external consumers                                    |
+| `getContentByPathV2`                                        | none. Only the definition + its own tests                                                                    | **dead code** (see §5)                                    |
+| `getPlainTextByPath`, `getBlobContentAndSha`                | none (inside `GithubDb` + in-package tests only)                                                             | internal methods, free to change                          |
+| `updateFile`, `deleteFile`                                  | inside `GithubDb` only                                                                                       | internal methods                                          |
+| `isLargeTable`, `getTableSchema`                            | none (in-package + tests only)                                                                               | internal methods                                          |
+| `getTableRows`                                              | 19 call sites (the List/Create/Update/Get/Query/View/Schema pages)                                            | **hottest path**; any signature change is broad breakage  |
+| `updateTableFile` / `updateRecordFile` / `deleteRecordFile` | 13 / 9 / 6 call sites                                                                                        | hot path                                                  |
+
+Aside: `components/src/contexts/commonPage.ts:13,51,60` holds a whole **commented-out** hand-written copy of `GithubDbType`  
+— legacy, and evidence that a consumer once duplicated the library's types.
+
+---
+
+## 2. Three things to settle before starting
+
+### 2.1 The shape of the row-level API
+
+> **2026-10-11 revised: the conclusions of this section are superseded.** In the table below, "**adopt option C (the caller dispatches, the library only fills the normal side)**"  
+> in the "Verdict" column is **void**; the revision is **dispatch on a constructor-injected `dbModes`, inside the library**, landing in `GithubDbV2` — i.e. the V2 version of former option A.  
+> The `insertRow` / `updateRow` / `deleteRow` signatures in §3 Stage 2.1 are equally void (a pointer was added in that section).  
+> The table below is kept for the record.
+
+#### 2.1.1 Design after the revision (2026-10-11)
+
+**Why "dispatch inside the library" works this time** — all three original reasons for rejecting A fail one by one under V2:
+
+| Original rejection reason (see the "Problem" column below) | Why it fails under V2 |
 | --- | --- |
-| ① `GithubDb` 构造里没有 `dbModes`，要新增输入 | `GithubDbV2` 是从 0 设计的，而且**已发布的 npm 包里没有任何 V2 文件**（`0.1.79` 发布于 2026-08-11，V2 的全部提交在 2026-10-10）→ 给 V2 构造加必填参数对任何已发布消费者零影响 |
-| ② 模式缺失时要么报错、要么推导默认 | 采纳"**必填 + 非法值抛错**"，不推导默认——正是本仓"缺输入就报错"的口径 |
-| ③ 与"判定点单一"冲突 | 方向相反：分派点从 `components` 里的 **5 处**（`CreatePage.tsx:37`、`UpdatePage/index.tsx:71`、`GetPageBody/index.tsx:89`、`StringFormField.tsx:56`、`FieldWrapperForCreateUpdatePage.tsx:54`）收成**构造 1 处** |
+| ① `GithubDb`'s constructor has no `dbModes`; a new input would be needed | `GithubDbV2` was designed from zero, and **the published npm package contains no V2 file at all** (`0.1.79` was published on 2026-08-11; every V2 commit is dated 2026-10-10) → adding a required constructor parameter to V2 has zero impact on any published consumer |
+| ② A missing mode must either error or derive a default | Adopt "**required + throw on an illegal value**", no derived default — exactly this repo's "missing input means an error" line |
+| ③ Conflicts with "a single decision point" | The opposite: the dispatch point collapses from **5 sites** in `components` (`CreatePage.tsx:37`, `UpdatePage/index.tsx:71`, `GetPageBody/index.tsx:89`, `StringFormField.tsx:56`, `FieldWrapperForCreateUpdatePage.tsx:54`) to **1 site, the constructor** |
 
-**构造**
+**Construction**
 
 ```ts
 new GithubDbV2({
   personalAccessToken, owner, repoName, repoPath, dbsSchema,
-  dbModes, // 'normal' | 'split-table'，必填；非法值抛错
+  dbModes, // 'normal' | 'split-table', required; an illegal value throws
 });
 ```
 
-`dbModes` 与已有的 `dbsSchema` 同源（`dbs.json` → localStorage `dbm_github_repo_modes`），由调用方传入。
-**不提供**"从 `dbs.json` 自动读 mode"的便捷方法——那正是被否决的"缺输入就推导默认"。
+`dbModes` shares its source with the existing `dbsSchema` (`dbs.json` → localStorage `dbm_github_repo_modes`) and is passed in by the caller.
+**No** convenience method to "read the mode from `dbs.json` automatically" — that is precisely the rejected "derive a default from missing input".
 
-**对外行级 API（本轮新增）**
+**Public row-level API (added this round)**
 
-| 方法 | 签名 | 行为 |
+| Method | Signature | Behaviour |
 | --- | --- | --- |
-| `getRow` | `(dbName, tableName, primaryKeyVal) → Promise<{ row, rev } \| null>` | 行不存在返回 `null`（把该次读的 404 映射掉），**不是异常** |
-| `insertRow` | `(dbName, tableName, row) → Promise<WriteResult>` | 主键值从 `row` 里取（哪个列是主键由库查 schema） |
-| `updateRow` | `(dbName, tableName, primaryKeyVal, row, rev) → Promise<WriteResult>` | 传**整行**（不是 patch）；`rev` 必填 |
-| `deleteRow` | `(dbName, tableName, primaryKeyVal, rev) → Promise<WriteResult>` | `rev` 必填；**normal 模式终于能删行了** |
+| `getRow` | `(dbName, tableName, primaryKeyVal) → Promise<{ row, rev } \| null>` | a missing row returns `null` (the 404 of that read is mapped away), **not an exception** |
+| `insertRow` | `(dbName, tableName, row) → Promise<WriteResult>` | the primary key value comes from `row` (which column is the key comes from the schema, looked up by the library) |
+| `updateRow` | `(dbName, tableName, primaryKeyVal, row, rev) → Promise<WriteResult>` | pass the **whole row** (not a patch); `rev` is required |
+| `deleteRow` | `(dbName, tableName, primaryKeyVal, rev) → Promise<WriteResult>` | `rev` is required; **normal mode can finally delete a row** |
 
-三条规则：
+Three rules:
 
-1. **`rev` 只能来自 `getRow`。** 它是不可解释的句柄（内部带 mode + sha，不对外暴露字面 sha）。
-   `getTableRows` 读的是 `<table>.data.json`，split 下那个 sha 属于**另一个文件**，拿去写记录文件必然
-   409 → 所以整表读**不产出 `rev`**。规则一句话：**写操作的 `rev` 必须来自同一行的读。**
-2. **主键列由库从 `dbsSchema` 查**（`primary: true`）。查不到 db / 表 / 主键列 → **抛错**，
-   **不学** `components/src/dbs.ts:47-52` 的"找不到返回空字符串"。
-3. **`updateRow` / `deleteRow` 从签名上就够不到"行不存在"**：`rev` 必填，而 `rev` 只能由 `getRow`
-   成功产出 → 非法状态不可表示，比在库里争论"抛错还是返回 null"更彻底。
+1. **`rev` can only come from `getRow`.** It is an opaque handle (it carries mode + sha internally and never exposes a literal sha).
+   `getTableRows` reads `<table>.data.json`; under split, that sha belongs to **another file**, and using it to write a record file is a guaranteed
+   409 → so a whole-table read **produces no `rev`**. The rule in one line: **the `rev` of a write must come from a read of the same row.**
+2. **The library looks up the primary key column in `dbsSchema`** (`primary: true`). No db / table / key column found → **throw**;
+   **no copying** `components/src/dbs.ts:47-52`'s "return an empty string when not found".
+3. **`updateRow` / `deleteRow` cannot reach "row does not exist" through their signatures**: `rev` is required, and `rev` can only be produced by a successful
+   `getRow` → the illegal state is unrepresentable, which is more thorough than arguing inside the library about "throw or return null".
 
-**写操作的返回值**：保留 `commit`（UI 用 `commit.html_url` 渲染"查看提交"），并额外带回本次实际走的路
-（`mode` 与 `action`），让"normal 这次是整表覆写"在调用方可见——**不把成本藏进一个名字后面**。
+**Write return value**: keep `commit` (the UI renders "view commit" from `commit.html_url`), and bring back the path actually taken this time
+(`mode` and `action`), so "normal meant a whole-table overwrite this time" is visible to the caller — **do not hide the cost behind a name**.
 
-**内部化（本轮顺手做；这三个方法当前零消费者）**
+**Internalisation (done along the way this round; these three methods currently have zero consumers)**
 
-| 现名（`GithubDbV2.ts`） | 处置 |
+| Current name (`GithubDbV2.ts`) | Disposition |
 | --- | --- |
-| `createRow` / `updateRow` / `deleteRow`（split 的记录文件语义，`:341/356/448`） | 改名 `createRecordFile` / `saveRecordFile` / `deleteRecordFile`，**private**——"最终写到哪个文件"不该外露 |
-| `getRowFileContentAndSha`（`:279`） | private |
-| `updateTableFile`（整表覆写，`:311`） | **保留对外**——这个能力本身有用 |
-| `getTableRows`（`:219`） | 保留原名（改名/改签名是纯破坏） |
+| `createRow` / `updateRow` / `deleteRow` (split record-file semantics, `:341/356/448`) | rename to `createRecordFile` / `saveRecordFile` / `deleteRecordFile`, **private** — "which file is finally written" must not leak |
+| `getRowFileContentAndSha` (`:279`) | private |
+| `updateTableFile` (whole-table overwrite, `:311`) | **keep public** — the capability itself is useful |
+| `getTableRows` (`:219`) | keep the name (renaming / re-signing is pure breakage) |
 
-命名撞车由此消解：`*Row` 只留给"会按模式分派的行级操作"，文件级原语改叫 `*RecordFile` 并下沉。
+That resolves the name collision: `*Row` is reserved for "row-level operations that dispatch by mode"; the file-level primitives become `*RecordFile` and sink out of the public surface.
 
-**必须知情的代价（封装改变不了）**
+**Costs the caller must know (encapsulation cannot change them)**
 
-1. **normal 下每次行写 = 全表下载 + 全表上传**（`large: true` 的表走 blob API），split 下是写一个小文件，
-   差一个数量级。封装只是把它从调用方眼前挪走，没让它变快。
-2. **split 下写完 `<table>.data.json` 不会立即更新**——要等 GitHub Action 合并
-   （见 `packages/components/DOC.md:20` 与同文件 "Migrate to split-table mode" 一节）。
-   刚写完马上读全表拿到的是旧数据。
-3. **失败形态不同**：normal 撞整表覆写冲突、split 撞单记录冲突，同一个 `catch` 要兜两种
-   ——这正是返回值要带 `mode` / `action` 的原因。
-4. **`insertRow` 的重名判定两模式不同源**：normal 在内存数组里扫主键（零 HTTP）→ `DUPLICATE_KEY`；
-   split 的"记录文件已存在"由 GitHub 回 422 → **原样透出 `ALREADY_EXISTS`**，不要重贴 `DUPLICATE_KEY`
-   （`utils.getRecordFileName` 先过 `validFilename`，是**多对一**，"文件已存在" ≠ "主键已存在"，
-   重贴会说假话）。
+1. **under normal, every row write = whole-table download + whole-table upload** (`large: true` tables go through the blob API); under split it is one small file,
+   an order of magnitude apart. Encapsulation only moves it out of the caller's sight; it does not make it faster.
+2. **under split, `<table>.data.json` does not update right after the write** — it waits for the GitHub Action to merge
+   (see `packages/components/DOC.md:20` and the "Migrate to split-table mode" section of the same file).
+   Reading the whole table immediately after the write returns stale data.
+3. **failure shapes differ**: normal hits a whole-table overwrite conflict, split hits a single-record conflict, and the same `catch` must cover both
+   — which is why the return value carries `mode` / `action`.
+4. **`insertRow`'s duplicate check has different sources in the two modes**: normal scans the in-memory array for the key (zero HTTP) → `DUPLICATE_KEY`;
+   split's "record file already exists" comes back from GitHub as a 422 → **pass `ALREADY_EXISTS` through as-is**; do not re-label it `DUPLICATE_KEY`
+   (`utils.getRecordFileName` goes through `validFilename` first, which is **many-to-one**, so "file exists" ≠ "key exists";
+   re-labelling would state a falsehood).
 
-**本轮不做**
+**Not done this round**
 
-- **portal 迁移**：`components` 里那 5 处 `isSplitTable()` 不动，收益要等一次独立的迁移才落地——
-  两者是两件事，不混在一个改动里。
-- 不改 `getTableRows`；不动 v1 `GithubDb`（已发布 `0.1.79` 有它的外部消费者，见 §1.3）。
+- **portal migration**: the 5 `isSplitTable()` sites in `components` stay untouched; the benefit only lands with a separate migration —
+  two separate things, not mixed into one change.
+- no change to `getTableRows`; no touching v1 `GithubDb` (the published `0.1.79` has its external consumers, see §1.3).
 
-**实现状态（2026-10-11）**
+**Implementation status (2026-10-11)**
 
-- **已落地**：`src/errors.ts`（新错误契约，词表见 §2.3）、`GithubV2` 的错误码映射、
-  `GithubDbV2` 的构造 `dbModes` + 四个行级方法 + 文件级原语内部化、`index.ts` 平铺导出 `errors`。
-- **另有一份重复实现**：`utils.isSamePrimaryKey` 加进了 `packages/github/src/utils.ts`，而
-  `packages/components/src/utils.ts:17` 早有一份同名同语义的（来自 §3.1.1 的修复）。合并方向应是
-  components 改为从库里 import，但那要动 components —— 本轮没做，两份暂时靠人守着一致。
-- **本轮新定的两条**（讨论阶段没覆盖，实现时定的）：① `updateRow` 若发现**主键被改**则抛错拒绝
-  ——两种模式对"改主键"的行为本就不一致（split 会留下旧记录文件，normal 会就地改名），那是
-  delete + insert，得显式做；② `GithubV2` 只在**没传 sha 的 create** 上把 422 映射成
-  `ALREADY_EXISTS`，带 sha 的 422 原样透出。
+- **landed**: `src/errors.ts` (the new error contract, vocabulary in §2.3), the error-code mapping in `GithubV2`,
+  `GithubDbV2`'s constructor `dbModes` + the four row-level methods + internalisation of the file-level primitives, and `index.ts` exporting `errors` flat.
+- **there is also a duplicate implementation**: `utils.isSamePrimaryKey` was added to `packages/github/src/utils.ts`, while
+  `packages/components/src/utils.ts:17` already had one with the same name and semantics (from the §3.1.1 fix). The merge direction should be
+  for components to import from the library, but that touches components — not done this round; for now a human keeps the two in step.
+- **two rules settled this round** (not covered in discussion, decided during implementation): ① if `updateRow` finds **the primary key changed**, it throws and refuses
+  — the two modes already disagree on "change the key" (split leaves the old record file behind, normal renames in place); that is
+  delete + insert and must be done explicitly; ② `GithubV2` maps a 422 to `ALREADY_EXISTS` only on **a create with no sha**;
+  a 422 with a sha is passed through as-is.
 
-**留待改的下游段落**
+**Downstream sections left to amend**
 
-- **§3 Stage 2.1**：行级签名（见该节横幅）。
+- **§3 Stage 2.1**: the row-level signatures (see the banner in that section).
 
-#### 2.1.2 原对比（留痕；下表"结论"列已作废）
+#### 2.1.2 Original comparison (for the record; the "Verdict" column below is void)
 
-|     | 方案 A：库内按模式自动分派                                                                                 | 方案 B：调用方分派，两套命名                                      | 方案 C：只补 normal 模式（推荐）                                                                |
-| --- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| 做法  | `GithubDb` 构造参数新增 `dbModes`，行级 API 内部判断走 table 文件还是 record 文件                                  | 暴露 `insertRowToTable` / `insertRecordFile` 两组，调用方自己选 | 只新增 `insertRow` / `updateRow` / `deleteRow`，**只作用于 `<table>.data.json`**             |
-| 判定点 | 库内部隐式判断                                                                                        | 调用方（已有 `appModes`）                                   | 调用方（已有 `appModes`），库不新增判定                                                            |
-| 问题  | ① `GithubDb` 构造里没有 `dbModes`，要新增输入；② 模式缺失时要么报错要么推导默认——"推导默认"正是被明确否决的 fallback 反模式；③ 与"判定点单一"冲突 | 命名冗余，但显式                                             | split-table 的行级操作**本来就已经有了**（`updateRecordFile` / `deleteRecordFile`），缺的只是 normal 模式 |
-| 结论  | 不采纳                                                                                            | 备选                                                   | **采纳**                                                                               |
+|     | Option A: dispatch by mode inside the library                                                                                                  | Option B: the caller dispatches, two naming sets                          | Option C: fill only the normal mode (recommended)                                                                |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Approach | add `dbModes` to `GithubDb`'s constructor args; the row-level API decides internally between the table file and the record file                 | expose two sets, `insertRowToTable` / `insertRecordFile`; the caller chooses | add only `insertRow` / `updateRow` / `deleteRow`, **operating on `<table>.data.json` only**                      |
+| Decision point | implicit, inside the library                                                                                                            | the caller (which already has `appModes`)                                 | the caller (which already has `appModes`); the library adds no decision                                          |
+| Problem | ① `GithubDb`'s constructor has no `dbModes`; a new input would be needed; ② a missing mode must either error or derive a default — and "derive a default" is exactly the explicitly rejected fallback anti-pattern; ③ conflicts with "a single decision point" | redundant naming, but explicit                                             | split-table's row-level operations **already exist** (`updateRecordFile` / `deleteRecordFile`); only the normal mode is missing |
+| Verdict | not adopted                                                                                                                              | fallback option                                                           | **adopted**                                                                                                      |
 
-**推荐 C 的理由**：split-table 侧不缺 API，缺的是 normal 侧。C 不新增任何判定点，不引入 fallback，  
-且是纯新增、零破坏。列 A 是为了留痕"为什么不把模式判断放进库"。
+**Why C was recommended**: the split-table side has no API gap; the normal side does. C adds no decision point, introduces no fallback,  
+and is purely additive, zero breakage. A is listed to keep a record of "why the mode decision was not put inside the library".
 
-### 2.2 新增 vs 改签名（发布风险）
+### 2.2 Adding vs changing a signature (release risk)
 
-`@db-man/github` 是 public 包、已发布到 npm（`0.1.79`）。因此：
+`@db-man/github` is a public package, already published to npm (`0.1.79`). Therefore:
 
-- **优先纯新增**（Stage 2 的 `insertRow` / `updateRow` / `deleteRow` / 目录 API）→ 走 minor，零破坏
-- **改现有签名**必须逐个评估 §1.3 的消费方；`getTableRows` / `update*File` 这类热路径**不要动签名**，  
-  需要新能力时**加可选参数**或**并列新方法**
-- `getContentByPathV2` 无消费者 → 可以最自由地处理（见 §5，建议删除而不是改造）
+- **purely additive first** (Stage 2's `insertRow` / `updateRow` / `deleteRow` / catalogue API) → a minor, zero breakage
+- **changing an existing signature** requires evaluating the consumers in §1.3 one by one; **do not touch the signature** of hot paths like
+  `getTableRows` / `update*File` — when a new capability is needed, **add an optional parameter** or **add a parallel method**
+- `getContentByPathV2` has no consumers → it can be handled most freely (see §5; delete rather than rework is recommended)
 
-### 2.3 错误类型怎么造（2026-10-11 改定，已落地）
+### 2.3 How the error types are built (revised 2026-10-11, landed)
 
-> **本节原稿的那套词表（`DbmError` / `DbmErrorType` / `FILE_NOT_FOUND | NO_PERMISSION | FILE_TOO_LARGE | …`）
-> 作废。** 2026-10-10 讨论后换成 `GithubError` 这一套（词表见下），2026-10-11 落进
-> `packages/github/src/errors.ts`。原稿"不要用 class"的结论留着，但**理由换掉了——原来那个理由是错的**。
+> **The vocabulary in this section's original draft (`DbmError` / `DbmErrorType` / `FILE_NOT_FOUND | NO_PERMISSION | FILE_TOO_LARGE | …`)
+> is void.** After the 2026-10-10 discussion it was replaced with the `GithubError` set (vocabulary below), which landed on 2026-10-11 in
+> `packages/github/src/errors.ts`. The draft's "do not use a class" conclusion stays, but **the reasoning was replaced — the original reasoning was wrong**.
 
-**结论：工厂函数 + 挂字段 + 导出的 guard 函数；不要 `class GithubError extends Error`。**
+**Verdict: a factory function + attached fields + an exported guard function; no `class GithubError extends Error`.**
 
-原稿的理由是"`@babel/preset-env` 会把 class 降级到 ES5、破坏原型链，导致 `instanceof` 失效"。
-**实测不成立**：`packages/github/babel.config.js` 是 `@babel/preset-env { targets: { node: 'current' } }`，
-不降级。真正的理由是本包**自己带两份副本**（`dist/` 与 `es6/`），npm 去重也不保证 —— 同一个逻辑错误在
-throw 侧与 catch 侧可能各自加载了不同的副本，`instanceof` 于是假阴性。`type` 字段跟着值走，跨副本仍有效，
-`isGithubError()` 是唯一受支持的判据。
+The draft's reasoning was "`@babel/preset-env` downgrades the class to ES5, breaking the prototype chain, so `instanceof` fails".
+**Measured, that does not hold**: `packages/github/babel.config.js` is `@babel/preset-env { targets: { node: 'current' } }`,
+no downgrade. The real reason is that this package **ships two copies of itself** (`dist/` and `es6/`), and npm dedupe guarantees nothing — the same logical error may load
+a different copy on the throw side and on the catch side, so `instanceof` false-negatives. The `type` field travels with the value and stays valid across copies;
+`isGithubError()` is the only supported test.
 
-**词表**：唯一定义源是 `src/errors.ts` 的 `GITHUB_ERROR_TYPES` 常量数组，联合类型由它派生（不会两处漂移）。
+**Vocabulary**: the single source of truth is the `GITHUB_ERROR_TYPES` constant array in `src/errors.ts`; the union type is derived from it (no drift between two places).
 
-| type | 来源 | 含义 |
+| type | Source | Meaning |
 | --- | --- | --- |
-| `UNAUTHORIZED` | 401 | token 缺失或失效 |
-| `FORBIDDEN` | 403 | 有 token 但没权限；也用于"文件太大、contents API 拿不到"——**不拆**，本库是靠 `dbSchema.large` 声明式知道文件大小的（见 `isLargeTable`） |
-| `NOT_FOUND` | 404 | 路径不存在 |
-| `ALREADY_EXISTS` | 422，**仅在没传 sha 的 create 上** | 文件已经在那儿；带 sha 的 422 是别的抱怨，原样透出 |
-| `CONFLICT` | 409 | 写入带的 sha 已过期。message **仍是 `DBMERR_UPDATE_FILE_409_CONFLICT` / `DBMERR_DELETE_FILE_409_CONFLICT` 字面**，老式 `includes` 匹配继续成立 |
-| `RATE_LIMITED` | 429 | 词表预留，当前没有映射点 |
-| `REMOTE_FAILURE` | 5xx / 传输层 | 词表预留，当前没有映射点（现状是原样 rethrow 上游错误） |
-| `UNKNOWN` | 其它 | `getRawContentByPath` 的 default 分支 |
-| `ROW_NOT_FOUND` | 库自己造 | db 层：表里没有这一行 |
-| `DUPLICATE_KEY` | 库自己造 | db 层：主键已在表里（normal 模式在内存数组里扫出来的，零 HTTP）。与 `ALREADY_EXISTS` **不是一回事**：记录文件名经过 `validFilename`，是多对一，"文件已存在" ≠ "主键已存在" |
+| `UNAUTHORIZED` | 401 | token missing or expired |
+| `FORBIDDEN` | 403 | has a token but no permission; also used for "file too large, the contents API cannot fetch it" — **not split out**; this library knows the file size declaratively from `dbSchema.large` (see `isLargeTable`) |
+| `NOT_FOUND` | 404 | the path does not exist |
+| `ALREADY_EXISTS` | 422, **only on a create with no sha** | the file is already there; a 422 with a sha is a different complaint and is passed through as-is |
+| `CONFLICT` | 409 | the sha carried by the write is stale. The message **is still the literal `DBMERR_UPDATE_FILE_409_CONFLICT` / `DBMERR_DELETE_FILE_409_CONFLICT`**, so old-style `includes` matching keeps working |
+| `RATE_LIMITED` | 429 | reserved in the vocabulary; no mapping point today |
+| `REMOTE_FAILURE` | 5xx / transport | reserved in the vocabulary; no mapping point today (the current behaviour is to rethrow the upstream error as-is) |
+| `UNKNOWN` | other | the default branch of `getRawContentByPath` |
+| `ROW_NOT_FOUND` | created by the library | db layer: the table has no such row |
+| `DUPLICATE_KEY` | created by the library | db layer: the key is already in the table (found by scanning the in-memory array in normal mode, zero HTTP). **Not the same thing** as `ALREADY_EXISTS`: record file names go through `validFilename`, which is many-to-one, so "file exists" ≠ "key exists" |
 
-**三条边界**：
+**Three boundaries**:
 
-1. **只有"远端回来的错"挂 `type`**。调用方用法错误（构造参数缺失、给了 `createFile` 一个 sha）仍是裸 `Error`。
-2. **`message` 不被 `type` 顶掉**：`type` 给程序判，`message` 给人读和搜索。
-3. **错误不跨层翻译**：db 层只新建 `ROW_NOT_FOUND` / `DUPLICATE_KEY` 这两个自己的类型，其余原样透出
-   —— split 侧撞上"记录文件已存在"就透出 `ALREADY_EXISTS`，**不重贴** `DUPLICATE_KEY`。
+1. **Only "errors that came back from the remote" carry `type`**. Caller misuse (a missing constructor argument, passing `createFile` a sha) is still a bare `Error`.
+2. **`message` is not displaced by `type`**: `type` is for the program to branch on, `message` is for a human to read and search.
+3. **errors are not translated across layers**: the db layer creates only its own two types, `ROW_NOT_FOUND` / `DUPLICATE_KEY`, and passes everything else through as-is
+   — the split side, on "record file already exists", passes `ALREADY_EXISTS` through and does **not re-label** it `DUPLICATE_KEY`.
 
-**导出面**：`index.ts` 用 `export * from './errors'` **平铺**导出（不像 `utils` 那样带命名空间），
-因为 consumer 要写 `err.type === 'CONFLICT'`。`src/index.test.ts` 钉住了 `GITHUB_ERROR_TYPES` /
-`createGithubError` / `isGithubError` 这三个名字。
+**Export surface**: `index.ts` exports **flat** with `export * from './errors'` (no namespace, unlike `utils`),
+because a consumer needs to write `err.type === 'CONFLICT'`. `src/index.test.ts` pins the three names `GITHUB_ERROR_TYPES` /
+`createGithubError` / `isGithubError`.
 
-**本次没做的一小块**：原稿的 `url` 字段没落——`GithubV2.getGitHubUrl` 产出的链接仍是**打不开的**
-（缺 `/blob/<ref>/`，见 §3 Stage 3.2），挂一个已知坏掉的 URL 不如先不挂。
+**One small piece not done**: the draft's `url` field did not land — the links `GithubV2.getGitHubUrl` produces are still **unopenable**
+(missing `/blob/<ref>/`, see §3 Stage 3.2), and attaching a known-broken URL is worse than attaching none.
 
 ---
 
-## 3. 分阶段执行
+## 3. Staged execution
 
-三个 Stage 有严格先后：Stage 1 是正确性前置，Stage 2 的行级 API 依赖 Stage 1 的错误契约。
+The three Stages are strictly ordered: Stage 1 is the correctness prerequisite; Stage 2's row-level API depends on Stage 1's error contract.
 
-### Stage 1（P0）— 正确性修复，先做
+### Stage 1 (P0) — correctness fixes, do first
 
-#### 1.1 修 numeric 主键查找（实锤 bug）
+#### 1.1 Fix numeric primary key lookup (confirmed bug)
 
-`TODO.md:15-21` 曾登记过（修好后该条已从 `TODO.md` 删除）。normal 模式下按主键找行用的是 `===`，
-主键列声明为 `NUMBER` 时永远不成立（`row.userId` 是数字 `1`，URL query 是字符串 `'1'`）。
+`TODO.md:15-21` once recorded it (the entry was deleted from `TODO.md` once fixed). normal mode finds a row by primary key with `===`,
+which never holds when the key column is declared `NUMBER` (`row.userId` is the number `1`, the URL query is the string `'1'`).
 
-**范围要按全仓 grep 数，不要信任 TODO 已登记的那几条。** 用一条覆盖 `===` / `!==` 的 grep
-（注意：只写 `===` 会漏掉 `!==`，`!==` 里没有连续的三个等号）：
+**The scope must be counted with a repo-wide grep; do not trust the entries TODO already has.** Use one grep covering `===` / `!==`
+(note: writing only `===` misses `!==` — `!==` has no run of three equals signs):
 
 ```sh
 grep -rnE "\[primaryKey\][[:space:]]*(===|!==|==|!=)" packages/*/src --include='*.ts' --include='*.tsx'
 ```
 
-实际有 **5 处**（TODO 只登记了第 1、4 处）：
+There are actually **5 sites** (TODO recorded only #1 and #4):
 
-| # | 位置 | 作用 | 漏掉的后果 |
+| # | Location | Role | Consequence of missing it |
 |---|---|---|---|
-| 1 | `components/src/components/EditorBody/helpers.ts:18` `validatePrimaryKey` | 新建时的主键去重校验 | **最严重**：判不出重复 → 允许插入重复主键 → 数据写坏 |
-| 2 | `components/src/pages/DbTablePage/UpdatePage/helpers.ts:12` `getNewRows` | 算出「改后整表」 | 行没被替换，UI 报成功但改动被静默丢弃 |
-| 3 | `components/src/components/GetPageBody/index.tsx:23` | detail 页按主键找行 | 报 `item not found in db` |
-| 4 | `components/src/pages/DbTablePage/UpdatePage/index.tsx:80` | update 页按主键取行 | 表单空白、不渲染 Save |
-| 5 | `components/src/ddRender/ddRenderFnMapping.tsx:85` `getTableRecordByKey` | 模板 helper | 模板取不到记录，渲染为空 |
+| 1 | `components/src/components/EditorBody/helpers.ts:18` `validatePrimaryKey` | primary key duplicate check on create | **worst**: duplicates go undetected → a duplicate key can be inserted → data corrupted |
+| 2 | `components/src/pages/DbTablePage/UpdatePage/helpers.ts:12` `getNewRows` | computes "the whole table after the edit" | the row is not replaced; the UI reports success while the edit is silently dropped |
+| 3 | `components/src/components/GetPageBody/index.tsx:23` | the detail page finds the row by key | reports `item not found in db` |
+| 4 | `components/src/pages/DbTablePage/UpdatePage/index.tsx:80` | the update page fetches the row by key | blank form, Save not rendered |
+| 5 | `components/src/ddRender/ddRenderFnMapping.tsx:85` `getTableRecordByKey` | template helper | the template finds no record and renders empty |
 
-不谈主键语义的等值比较**不要动**：`ListPage/index.tsx:263` 是空值检查；`EditableTable/index.tsx:95,105,128`  
-比的是行编辑器内部的 `rowKey`（两侧同源）。
+Equality comparisons that are not about primary key semantics **stay untouched**: `ListPage/index.tsx:263` is a null check; `EditableTable/index.tsx:95,105,128`  
+compare the row editor's internal `rowKey` (same source on both sides).
 
-夹具证据（不是假设）：`packages/cli/__test_dbs_dir__/iam/dbcfg.json` 里 `users.userId` 是  
-`NUMBER` + `primary: true`，`packages/cli/__test_dbs_dir__/iam/users.data.json` 里是 JSON 数字；  
-`packages/github/src/Github.tt.ts:19` 用 `date.valueOf()`。
+Fixture evidence (not an assumption): in `packages/cli/__test_dbs_dir__/iam/dbcfg.json`, `users.userId` is  
+`NUMBER` + `primary: true`, and in `packages/cli/__test_dbs_dir__/iam/users.data.json` it is a JSON number;  
+`packages/github/src/Github.tt.ts:19` uses `date.valueOf()`.
 
-改法：抽出**一个**比较函数（放 `components/src/utils.ts`，`isSamePrimaryKey(a, b)`，内部  
-`String(a) === String(b)`），5 处都调它。**不要在多处各写一遍**——否则又是多套口径。  
-注意 `null` / `undefined` 的处理：`String(null)` 是 `'null'`，必须先排除空值，否则 `undefined`  
-和 `null` 会被判为相等；而「行没有主键」也不该被当成本次 URL 要的那一行。
+The fix: extract **one** comparison function (in `components/src/utils.ts`, `isSamePrimaryKey(a, b)`, internally  
+`String(a) === String(b)`) and have all 5 sites call it. **Do not write it out again in several places** — that is how you get several standards again.  
+Mind `null` / `undefined`: `String(null)` is `'null'`, so empty values must be excluded first, otherwise `undefined`  
+and `null` compare as equal; and "the row has no primary key" should not be taken as the row this URL asked for.
 
-**状态：已完成并合并**（PR #1，合并提交 `006919f`；分支 `fix/primary-key-string-number-lookup`
-已删除）。5 处改点 + 单测都在里面。验收实测：`npm run test:coverage -w packages/components`
-43 suites / 338 tests 全绿，语句 1405/1767（≈79.5%，闸门 73/74/66/63 全过）；
-PR 的 `test` 与 `cypress-run (1)(2)` 全绿。
+**Status: done and merged** (PR #1, merge commit `006919f`; the branch `fix/primary-key-string-number-lookup`
+has been deleted). All 5 sites + their unit tests are in it. Measured acceptance: `npm run test:coverage -w packages/components`
+43 suites / 338 tests all green, statements 1405/1767 (≈79.5%, all four thresholds 73/74/66/63 passed);
+the PR's `test` and `cypress-run (1)(2)` all green.
 
-删除的合并分支里值得留一句的东西：无（改动全在 `packages/components`，未触碰 `packages/github`，
-所以不需要 `./rebuild_github.sh`、也不会影响已发布的 `@db-man/github`）。
+Worth one line from the deleted merge branch: nothing (the change is entirely in `packages/components`, `packages/github` untouched,
+so no `./rebuild_github.sh` is needed and the published `@db-man/github` is unaffected).
 
-#### 1.2 统一"主键 → 文件名"规则
+#### 1.2 Unify the "primary key → file name" rule
 
-`TODO.md:22-26` 已登记。现在存在两套规则，同一行会被算出两个路径：
+`TODO.md:22-26` records it. Two rules exist today, and the same row is computed to two different paths:
 
-- `packages/github/src/utils.ts:39-44`：`validFilename(String(pk))`
-- `packages/cli/bin/processTables.mjs:49-53`：`NUMBER` 列走 `row[primaryKey] + ''`（**不消毒**），  
-  其余走 `utils.validFilename(...)`
+- `packages/github/src/utils.ts:39-44`: `validFilename(String(pk))`
+- `packages/cli/bin/processTables.mjs:49-53`: `NUMBER` columns use `row[primaryKey] + ''` (**unsanitised**),  
+  everything else uses `utils.validFilename(...)`
 
-分叉只在数字字符串含需转义字符时暴露（如 `1e21` → `'1e+21'` vs `'1e_21'`）。  
-唯一事实源应落在 `@db-man/github` 的 `utils.getRecordFileName`，`processTables.mjs` 改为调用它  
-（该文件已经 `import { utils } from '@db-man/github'`，无需新增依赖）。
+The fork only shows when a numeric string contains characters that need escaping (e.g. `1e21` → `'1e+21'` vs `'1e_21'`).  
+The single source of truth should be `utils.getRecordFileName` in `@db-man/github`, and `processTables.mjs` should call it  
+(that file already does `import { utils } from '@db-man/github'`, so no new dependency).
 
-**注意一个独立问题**：`processTables.mjs:123-125` 的排序也用 `'' + a[primaryKey]`，那是**排序键**  
-不是文件名，语义不同，**不要顺手改**。
+**Note a separate problem**: the sort at `processTables.mjs:123-125` also uses `'' + a[primaryKey]`, but that is a **sort key**,  
+not a file name — different semantics, **do not change it in passing**.
 
-**状态：已实现并合并**（PR #2，合并提交 `a1f71bb`）。`processTables.mjs` 里那段三行分支  
-（`NUMBER` 走 `row[primaryKey] + ''`、其余走 `utils.validFilename`）换成一行  
-`utils.getRecordFileName(row[primaryKey])`，两套规则收敛为一处；`primaryColumn` 变量随之删掉  
-（`getPrimaryKey(table)` 已经做过同样的查找）。排序键按要求未动。
+**Status: implemented and merged** (PR #2, merge commit `a1f71bb`). The three-line branch in `processTables.mjs`  
+(`NUMBER` via `row[primaryKey] + ''`, the rest via `utils.validFilename`) became one line,  
+`utils.getRecordFileName(row[primaryKey])`, collapsing the two rules into one; the `primaryColumn` variable went with it  
+(`getPrimaryKey(table)` already performs that lookup). The sort key is untouched, as required.
 
-新增 `packages/cli/bin/processTables.test.mjs`：把一张表 split 到临时目录，再断言产出的文件名  
-逐个等于 `utils.getRecordFileName(pk)`。**改动前 `1e21` 那条是红的**（实际写出 `1e+21.json`，  
-期望 `1e_21.json`），同一用例里 `1 / -1 / 1744820403529 / 1.5` 与 STRING 主键是绿的 —— 这组  
-红绿同时钉住了「分叉只发生在科学计数法」和「修的是这一处」。
+Added `packages/cli/bin/processTables.test.mjs`: split one table into a temp directory, then assert each produced file name  
+equals `utils.getRecordFileName(pk)`. **Before the change the `1e21` case was red** (it wrote `1e+21.json`,  
+expected `1e_21.json`), while `1 / -1 / 1744820403529 / 1.5` and the STRING key were green in the same case — that combination of  
+red and green pins both "the fork happens only in scientific notation" and "this is the one site being fixed".
 
-#### 1.3 错误契约收口
+#### 1.3 Consolidating the error contract
 
-> **2026-10-11：契约已落盘，本节的下述签名按 §2.3 改定后的口径读。** 工厂是
-> `createGithubError`（不是 `createDbmError`），词表见 §2.3。本节对象是 **v1 `Github`**，
-> 尚未开工；已落地的只是 **V2 `GithubV2`** 一侧（见 §2.1.1「已落地」）。
+> **2026-10-11: the contract has landed; read the signatures below through the revised vocabulary of §2.3.** The factory is
+> `createGithubError` (not `createDbmError`); vocabulary in §2.3. This section targets **v1 `Github`**,
+> which is not started; what landed is the **V2 `GithubV2`** side only (see §2.1.1, "landed").
 
-见 §2.3 的类型设计。要做的收敛（**只收敛，不改语义**）：
+See the type design in §2.3. The consolidation to do (**consolidate only, no semantic change**):
 
-| 位置                                         | 现状                                                 | 改成                                                                                                                                                                |
-| ------------------------------------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Github.ts:119-155` `getContentByPath`     | 抛 `Error` + `.cause`，message 分 401/403/404/default | 保持 message 文案不变（有调用方依赖 `err.cause.status === 404` 的判断，见 `Settings/helpers.ts:35-50`），额外用 `createGithubError` 补上 `type` / `status` / `url`                            |
-| `Github.ts:213-245` `getFileContentAndSha` | 抛裸 `Error`                                         | 同上                                                                                                                                                                |
-| `Github.ts:336` `updateFile` 409           | `throw new Error(DBMERR_UPDATE_FILE_409_CONFLICT)` | `createGithubError('CONFLICT', DBMERR_UPDATE_FILE_409_CONFLICT, { status: 409, cause: error })`。**`message` 必须仍是那个常量字符串**（`Github.tt.ts:43` 断言了 `error.message` 等于它） |
-| `Github.ts:378` `deleteFile` 409           | 同上                                                 | 同上                                                                                                                                                                |
-| `Github.ts:162-206` `getContentByPathV2`   | 返回 `[err, data]` 元组，无消费者                           | **不改造，删除**，见 §5                                                                                                                                                   |
+| Location                                   | Today                                                       | Change to                                                                                                                                                          |
+| ------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Github.ts:119-155` `getContentByPath`     | throws `Error` + `.cause`, message split 401/403/404/default | keep the message wording unchanged (a caller depends on `err.cause.status === 404`, see `Settings/helpers.ts:35-50`), and additionally use `createGithubError` to add `type` / `status` / `url` |
+| `Github.ts:213-245` `getFileContentAndSha` | throws a bare `Error`                                        | same as above                                                                                                                                                      |
+| `Github.ts:336` `updateFile` 409           | `throw new Error(DBMERR_UPDATE_FILE_409_CONFLICT)`           | `createGithubError('CONFLICT', DBMERR_UPDATE_FILE_409_CONFLICT, { status: 409, cause: error })`. **`message` must still be that constant string** (`Github.tt.ts:43` asserts `error.message` equals it) |
+| `Github.ts:378` `deleteFile` 409           | same as above                                                | same as above                                                                                                                                                      |
+| `Github.ts:162-206` `getContentByPathV2`   | returns an `[err, data]` tuple, no consumers                  | **do not rework — delete**, see §5                                                                                                                                 |
 
-**风险点**：`Github.tt.ts:39-44` 与 `52-56` 的断言写在 `.catch()` 里。如果 409 不再发生，断言根本  
-不会执行 → **假绿**。改完 409 后必须确认这条 tt 用例仍然真实断言（或按 §3 `2026-10-07` 计划的  
-Stage 5 处理）。这条不在 `npm test` 里（`*.tt.ts` 不匹配 jest 默认 testRegex），只能  
-`DBM_GH_TOKEN=... npm run tt -w packages/github` 手工跑。
+**Risk**: the assertions at `Github.tt.ts:39-44` and `52-56` sit inside `.catch()`. If the 409 no longer happens, the assertion never  
+runs → **false green**. After changing the 409 you must confirm that tt case still asserts for real (or handle it per §3 of the  
+`2026-10-07` plan, Stage 5). It is not in `npm test` (`*.tt.ts` does not match jest's default testRegex); it only runs by hand:  
+`DBM_GH_TOKEN=... npm run tt -w packages/github`.
 
-#### 1.4 对齐 `message` 必填性
+#### 1.4 Align the requiredness of `message`
 
-`TODO.md:9-14` 已登记。`types.ts:160-165` `UpdateFileType.message` 可选，而 `types.ts:167-171`  
-`DeleteFileType.message` **必填**，于是 `Github.ts:349` 的默认值 `message = 'Delete file'`  
-对任何被类型检查的调用者都不可达（只有测试用 `as unknown as DeleteFileType` 强转才碰到）。
+`TODO.md:9-14` records it. `types.ts:160-165` makes `UpdateFileType.message` optional, while `types.ts:167-171` makes  
+`DeleteFileType.message` **required**, so the default `message = 'Delete file'` at `Github.ts:349`  
+is unreachable for any type-checked caller (only a test casting with `as unknown as DeleteFileType` reaches it).
 
-二选一（执行者定，但要写进提交信息说明取舍）：
+One of two (the executor decides, but the commit message must state the trade-off):
 
-- 选项 1：`DeleteFileType.message` 改为可选 → 与 `UpdateFileType` 对齐，默认值变成真可达
-- 选项 2：`UpdateFileType.message` 改为必填 → 两处都必填，`Github.ts:292` 的默认值不可达
+- Option 1: make `DeleteFileType.message` optional → aligned with `UpdateFileType`, and the default becomes genuinely reachable
+- Option 2: make `UpdateFileType.message` required → both required, and the default at `Github.ts:292` becomes unreachable
 
-**推荐选项 1**：新增 Stage 2.2 之后 message 会变成"调用方要显式提供"的东西，底层保持可选更灵活。
+**Option 1 recommended**: after Stage 2.2 is added, message becomes something "the caller supplies explicitly", and keeping it optional underneath is more flexible.
 
-### Stage 2（P1）— 核心能力
+### Stage 2 (P1) — core capability
 
-#### 2.1 normal 模式行级 API（本计划的核心价值）
+#### 2.1 Row-level API for normal mode (the core value of this plan)
 
-> **2026-10-11：本节签名已被 §2.1 改定取代。** 改定后：落点是 `GithubDbV2`（不是 `GithubDb`）、由构造
-> 注入的 `dbModes` 在**库内**分派（不是调用方分派）、`updateRow` / `deleteRow` 带 `rev`。
-> 另：本节正文写的 `createDbmError` 一律按 §2.3 读作 `createGithubError`（词表见 §2.3）。
-> 下面这段保留作留痕。
+> **2026-10-11: the signatures in this section are superseded by the §2.1 revision.** After it: the landing point is `GithubDbV2` (not `GithubDb`), and the constructor-injected
+> `dbModes` dispatches **inside the library** (not in the caller), with `updateRow` / `deleteRow` taking a `rev`.
+> Also: every `createDbmError` in the body below reads as `createGithubError` per §2.3 (vocabulary in §2.3).
+> The passage below is kept for the record.
 
-按 §2.1 的方案 C，在 `GithubDb` 上**纯新增**三个方法，只作用于 `<table>.data.json`：
+Per option C in §2.1, **add** three methods to `GithubDb`, purely additively, operating on `<table>.data.json` only:
 
 ```ts
 async insertRow(dbName: string, tableName: string, row: Record<string, any>, message: string): Promise<{ commit: { html_url: string } }>
@@ -366,224 +366,224 @@ async updateRow(dbName: string, tableName: string, primaryKey: string, row: Reco
 async deleteRow(dbName: string, tableName: string, primaryKey: string, primaryKeyVal: PrimaryKeyVal, message: string): Promise<{ commit: { html_url: string } }>
 ```
 
-内部统一是同一个机械流程：`getTableRows(db, table)` 拿到 `{content, sha}` → 在内存里改数组 →  
-`updateTableFile(db, table, newContent, sha)`。**库只做"读-改-写"的机械动作，不做业务校验。**
+Internally they all share one mechanical flow: `getTableRows(db, table)` returns `{content, sha}` → edit the array in memory →  
+`updateTableFile(db, table, newContent, sha)`. **The library performs only the mechanical read-modify-write; it does no business validation.**
 
-**语义必须显式（这些是 API 定义，不是替调用方兜底）**：
+**The semantics must be explicit (these are API definitions, not the library covering for the caller)**:
 
-| 情形                               | 行为                                                                                        |
-| -------------------------------- | ----------------------------------------------------------------------------------------- |
-| `updateRow` / `deleteRow` 找不到该主键 | 抛 `createDbmError('ROW_NOT_FOUND', ...)`。**不要静默变成 insert**                                |
-| `insertRow` 的主键已存在               | 抛 `createDbmError('DUPLICATE_KEY', ...)`。**不要静默覆盖**                                       |
-| `deleteRow` 删掉最后一行               | 写回空数组 `[]`，不要删文件                                                                          |
-| 写冲突（409）                         | 抛 `createDbmError('CONFLICT', ...)`。**不自动重试**——重试会读到他人改动后覆盖，属隐式行为，交给调用方决定（与 §2.2 的显式原则一致） |
+| Case                                           | Behaviour                                                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `updateRow` / `deleteRow` cannot find the key  | throw `createDbmError('ROW_NOT_FOUND', ...)`. **Never silently turn into an insert**        |
+| `insertRow`'s key already exists               | throw `createDbmError('DUPLICATE_KEY', ...)`. **Never silently overwrite**                  |
+| `deleteRow` deletes the last row               | write back the empty array `[]`; do not delete the file                                     |
+| write conflict (409)                           | throw `createDbmError('CONFLICT', ...)`. **No automatic retry** — a retry reads someone else's change and then overwrites it, which is implicit behaviour; leave it to the caller (consistent with the explicitness principle in §2.2) |
 
-**`message` 设为必填**：`Github.updateFile` 层保持可选（兼容），但新增的行级 API **强制调用方传  
-message**，让"要不要留痕"的决定点显式落在调用方，符合"判定点单一 + 不做隐式默认"。
+**`message` is required**: the `Github.updateFile` layer stays optional (compatibility), but the new row-level API **forces the caller to pass  
+message**, putting the "leave a trace or not" decision explicitly with the caller, consistent with "a single decision point + no implicit defaults".
 
-**与 UI 现有校验的关系（重要）**：`components/src/components/EditorBody/helpers.ts` 的  
-`validatePrimaryKey` 目前在提交前预检重复主键。库引入 `DUPLICATE_KEY` 后**判定点会变成两处**。  
-处理原则：**库是唯一判定点**（只有库知道写那一刻的真实表内容），UI 的预检降级为可选体验优化  
-（提前提示，不再承担正确性）。本计划**不要求**在同一个 Stage 里删 UI 预检，但必须在  
-`AGENTS.md` 记一条，避免两侧口径长期漂移。
+**Relation to the UI's existing validation (important)**: `validatePrimaryKey` in  
+`components/src/components/EditorBody/helpers.ts` currently pre-checks for a duplicate key before submit. Once the library introduces `DUPLICATE_KEY`, **there are two decision points**.  
+The principle: **the library is the only decision point** (only it knows the real table contents at the moment of writing); the UI pre-check degrades to an optional UX nicety  
+(an early hint, no longer responsible for correctness). This plan **does not require** deleting the UI pre-check in the same Stage, but a line  
+must be recorded in `AGENTS.md`, so the two sides do not drift apart over time.
 
 
-**消费者收敛（可分批）**：`CreatePage.tsx:110-131` 与 `UpdatePage/index.tsx:109-120` 改为调用新 API。  
-建议分两个提交：先加 API + 单测（零破坏），再改 consumer（行为不变、去掉重复实现）。  
-**normal 模式的删除能力**顺带补齐：`UpdatePage/index.tsx:56-62` 的  
-`messageApi.info('Only supported in split-table mode!')` 可以换成真正的 `deleteRow` 调用。
+**Consumer convergence (may be batched)**: `CreatePage.tsx:110-131` and `UpdatePage/index.tsx:109-120` switch to the new API.  
+Two commits suggested: first add the API + unit tests (zero breakage), then change the consumer (same behaviour, duplicate implementation removed).  
+**normal mode's delete capability** is filled in at the same time: the `UpdatePage/index.tsx:56-62` call site's  
+`messageApi.info('Only supported in split-table mode!')` can become a real `deleteRow` call.
 
-#### 2.2 写操作可留痕（commit message / 身份）
+#### 2.2 Traceable writes (commit message / identity)
 
-- `Github.updateFile` / `Github.deleteFile` 的入参对象新增可选 `author` / `committer`、  
-  `message` 已是入参；不传时沿用 `Github.ts:20-28` 的既有默认。**这是向后兼容的新增，默认值等于现状**
-- `GithubDb.updateTableFile` / `updateRecordFile` / `deleteRecordFile` / 三个 `*Schema` 方法  
-  各加一个可选 `message` 参数，透传下去
-- Stage 2.1 的行级 API 透传必填的 `message`
-- 对 `GetPageBody` / `UpdatePage` 那种"无人值守"的读路径**不做改动**
+- the input object of `Github.updateFile` / `Github.deleteFile` gains optional `author` / `committer`;  
+  `message` is already an input; when not passed, the existing defaults at `Github.ts:20-28` apply. **Backward-compatible addition; the defaults equal the status quo**
+- `GithubDb.updateTableFile` / `updateRecordFile` / `deleteRecordFile` / the three `*Schema` methods  
+  each gain an optional `message` parameter, passed through
+- Stage 2.1's row-level API passes the required `message` through
+- **no change** to unattended read paths like `GetPageBody` / `UpdatePage`
 
-理由留痕：`getTableInsights`（`InsightsPage.tsx:17`）的全部价值来自 git log，  
-但当前每次写都是固定的 `[db-man] Update table file (iam/users)`，**读的和写的自相矛盾**。
+Why, for the record: the entire value of `getTableInsights` (`InsightsPage.tsx:17`) comes from the git log,  
+but today every write is the fixed `[db-man] Update table file (iam/users)` — **the reading and the writing contradict each other**.
 
-#### 2.3 目录 / 编目 API
+#### 2.3 Directory / catalogue API
 
-把 `components/src/pages/Settings/helpers.ts:8-55` 的逻辑搬进 `GithubDb`：
+Move the logic of `components/src/pages/Settings/helpers.ts:8-55` into `GithubDb`:
 
 ```ts
-async listDbNames(): Promise<string[]>              // 列 repoPath 目录，取目录项名
-async getDatabases(): Promise<DatabaseMap>          // = 上面的 loadDbsSchemaAsync 搬进来
-async listTableNames(dbName: string): Promise<string[]>  // 从 this.dbsSchema[dbName].tables 取
+async listDbNames(): Promise<string[]>              // list the repoPath directory, take the entry names
+async getDatabases(): Promise<DatabaseMap>          // = the loadDbsSchemaAsync above, moved in
+async listTableNames(dbName: string): Promise<string[]>  // from this.dbsSchema[dbName].tables
 ```
 
-搬移注意事项：
+Migration notes:
 
-- `listDbNames` 需要 `getContentByPath(repoPath)` 返回**数组**；返回对象说明路径是文件 →  
-  抛错。`GithubDb.ts:225-229`（`getTableRows` 里）已有这个模式，照抄文案风格
-- `helpers.ts:45-47` 的报错文案（`Database config file dbcfg.json not found for database "X"`）  
-  与 `helpers.ts:35-50` 对 `err.cause.status === 404` 的判断，**搬移后行为必须一致**——  
-  这条正是 §1.3 要求"`getContentByPath` 的 `.cause` 不许动"的原因
-- `helpers.ts` 搬完改成调用 `GithubDb`。注意它现在是 `new Github(...)` 直接建的，  
-  而 `GithubDb` 需要 `dbsSchema`（`helpers.ts` 恰好就是在**生产** dbsSchema）→ 这里有个  
-  先有鸡还是先有蛋的死结，**执行者必须先解决它**（建议：`getDatabases` 做成静态方法或  
-  独立函数，只依赖 `Github` 实例，不依赖 `dbsSchema`），否则这条搬不动
+- `listDbNames` needs `getContentByPath(repoPath)` to return an **array**; an object means the path is a file →  
+  throw. `GithubDb.ts:225-229` (inside `getTableRows`) already has this pattern; copy its message style
+- the error message at `helpers.ts:45-47` (`Database config file dbcfg.json not found for database "X"`)  
+  and the `err.cause.status === 404` check at `helpers.ts:35-50` **must behave identically after the move** —  
+  this is exactly why §1.3 requires "`getContentByPath`'s `.cause` must not change"
+- after the move, `helpers.ts` calls `GithubDb`. Note it currently builds a `Github` instance directly with `new Github(...)`,  
+  while `GithubDb` needs `dbsSchema` (and `helpers.ts` is exactly what **produces** dbsSchema) → a  
+  chicken-and-egg deadlock, **the executor must resolve it first** (suggestion: make `getDatabases` a static method or  
+  a standalone function depending only on a `Github` instance, not on `dbsSchema`), otherwise this item cannot move
 
-**这一条有真实风险，执行前先验证上面的死结**；若无法在不动架构的前提下解决，本子项可推迟。
+**This item carries real risk; verify the deadlock above before starting**; if it cannot be resolved without changing the architecture, this sub-item may be deferred.
 
-### Stage 3（P2）— 扩展与一致性（可选，按需取用）
+### Stage 3 (P2) — extension and consistency (optional, take as needed)
 
-| 子项  | 做什么                                                                          | 说明                                                                                                                                                                                                                                   |
-| --- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 3.1 | schema 补全：`updateTableSchema` / `deleteTableSchema` / `deleteDatabaseSchema` | 现在建表/建库/改整库有，**删表/删库/改单表没有**，对称性缺失                                                                                                                                                                                                   |
-| 3.2 | branch / ref 支持                                                              | `GithubDb.ts:120,124` 硬编码 `/blob/main/`、`/commits/main/`；所有 octokit 调用不传 `ref` → 无法用分支/暂存流程                                                                                                                                          |
-| 3.3 | 二进制 / 附件通道                                                                   | `Github.ts:99` 强制 `JSON.parse`、`Github.ts:237` 假定内容是 `rows` 数组 → 图片等非 JSON 走不通                                                                                                                                                       |
-| 3.4 | 条件请求 / ETag                                                                  | 全是无条件全量下载，无缓存失效机制（`dbsSchema` 是构造时注入的，不是拉来的）                                                                                                                                                                                         |
-| 3.5 | 命名与契约清理                                                                      | `Github.ts:79` 的 JSDoc 标 `@private` 但实际 public；`updateFile` 实为 create-or-update（代码自带 TODO）；`GithubDb.ts:49-56` 的 `LS_KEY_*` 字段已非 localStorage key；`GithubDb.ts:189-194` `getTableSchema` 抛错 vs `196-200` `isLargeTable` 静默返回 `false` |
+| Item | What                                                                                 | Notes                                                                                                                                                                                                                                  |
+| --- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3.1 | schema completion: `updateTableSchema` / `deleteTableSchema` / `deleteDatabaseSchema`  | today create table / create db / update whole db exist, and **delete table / delete db / update a single table do not** — the symmetry is missing                                                                                        |
+| 3.2 | branch / ref support                                                                   | `GithubDb.ts:120,124` hard-code `/blob/main/`, `/commits/main/`; no octokit call passes `ref` → branch/staging flows are impossible                                                                                                      |
+| 3.3 | binary / attachment channel                                                            | `Github.ts:99` forces `JSON.parse` and `Github.ts:237` assumes the content is a `rows` array → non-JSON payloads such as images cannot pass                                                                                               |
+| 3.4 | conditional requests / ETag                                                            | every download is unconditional and full; no cache invalidation (`dbsSchema` is injected at construction, not fetched)                                                                                                                    |
+| 3.5 | naming and contract cleanup                                                            | the JSDoc at `Github.ts:79` says `@private` but the method is public; `updateFile` is really create-or-update (the code carries a TODO); the `LS_KEY_*` fields at `GithubDb.ts:49-56` are no longer localStorage keys; `GithubDb.ts:189-194` `getTableSchema` throws vs `196-200` `isLargeTable` silently returns `false` |
 
-**已被否掉的子项（留痕，避免以后有人重新提）**：原 P1 清单里的"分页 / 过滤 / 排序"  
-（`getTableRows` 加 `page`/`pageSize`/`filter`/`sort`）。理由：GitHub contents API  
-**不支持服务端过滤**，库里做分页仍然要全量下载再切片，**不省流量、不省时间**，只是把  
-`ListPage` 的代码搬进库——属无收益抽象。分页/过滤是 UI 职责，`ListPage` 现状是对的。  
-若将来真要省流量，前提是先有 §3.4 的 ETag/条件请求，届时另开计划。
-
----
-
-## 4. 硬性纪律（给执行者）
-
-1. **每个 Stage 一个提交，consumer 收敛再一个提交**。不要把 API 新增和 consumer 改造混在一起，  
-   否则回归时无法判断是谁引起的。
-2. **只 stage 自己改的文件。** 仓库里可能同时有别的 agent 在改（`docs/plans/` 下已有两份并行计划）。  
-   发现有非自己改动的文件呈 modified，**保持原样并在提交信息里说明**。
-3. **`packages/github` 是"构建产物被消费"的包。** 改完 `src` 必须重建，否则 `components` 看不到：  
-   `npm run build -w packages/github`，或一步到位 `./rebuild_github.sh`（后者还会 `npm i` +  
-   清 CRA cache）。`dist/`、`es6/` 已被 `.gitignore` 忽略（`git ls-files packages/github | grep -cE '^packages/github/(dist|es6)/'` → 0），  
-   **产物不提交**，本地重建即可。
-4. **测试文件会被 tsc 编译。** `tsconfig.include` 是 `./src/**/*.ts`，`*.test.ts` 会进 `dist/`。  
-   测试里写错类型会让 `npm run build` 失败，而 **CI 先 build 再 test**。
-5. **`@db-man/github` 的测试要 mock 两条通道**（照抄现有形状，别自创）：
-   - `Github.test.ts:4-14`（测 `Github` 类）：`jest.mock('./octokit')`，mock 上必须**同时**有  
-     `request` 和 `rest.repos.{createOrUpdateFileContents,deleteFile}`。只给 `request` 会让写路径  
-     抛 `TypeError`
-   - `GithubDb.test.ts:4-36`（测 `GithubDb`）：`jest.mock('./Github', () => ({ __esModule: true, default: jest.fn() }))`
-     - `createMockGithub()` 把 `GithubDb` 会碰到的每个方法都列出来（`getFileContentAndSha`、  
-       `getContentByPath`、`getBlobContentAndSha`、`getPlainTextByPath`、`updateFile`、`deleteFile`）。  
-       新增行级 API 若复用这些方法则 mock 够用；**若新增了 `Github` 上的方法，必须同步补进  
-       `createMockGithub`**，否则用例会调到 `undefined`
-6. **多分支匹配一律 `grep -nE "a|b|c"`。** BSD grep 下 `\|` 交替不生效，会返回空 → 被误读成  
-   "对象不存在"。（本计划开工当天已踩一次：差点把 `getContentByPath` 误判为无消费者。）
-7. **同一失败最多重试 2 次**，第 3 次停手，把现状 + 已试假设 + 建议下一步一起交回。
+**Rejected sub-items (for the record, so nobody proposes them again)**: "pagination / filtering / sorting" in the original P1 list  
+(`getTableRows` gaining `page`/`pageSize`/`filter`/`sort`). Reason: the GitHub contents API  
+**supports no server-side filtering**; paging inside the library still means a full download and then a slice — **no traffic saved, no time saved**, just  
+`ListPage`'s code moved into the library — a zero-benefit abstraction. Pagination/filtering is the UI's job; `ListPage` is right as it stands.  
+If traffic ever really needs saving, the prerequisite is the ETag/conditional requests of §3.4, and that is a separate plan.
 
 ---
 
-## 5. 不做的事
+## 4. Hard rules (for the executor)
 
-- **不动 `getContentByPathV2`**：实测只有定义 + 它自己的测试（`Github.ts:162`、`Github.test.ts:181-225`），  
-  **无任何真实消费者**。建议**删除**方法 + 它的测试（属死代码清理），而不是给它补 `GithubError` 改造。  
-  删除是 public API 的破坏性变更——若要保守，可先 `@deprecated` 标注、下一个 major 再删。
-- **不改 `getTableRows` / `updateTableFile` / `updateRecordFile` / `deleteRecordFile` 的签名**：  
-  §1.3 显示它们是 6–19 处调用的热路径。需要新能力时加可选参数或并列新方法。
-- **不做 UI 重构**：`CreatePage` / `UpdatePage` 只做"把手写逻辑换成调库"，版面与交互不动。
-- **不编辑 `docs/plans/` 下的其他计划文件**。
-- **不在本计划里改 `dist/`、`es6/`**（构建产物，见纪律 3）。
-- **不做"自动重试 409"**（理由见 §2.1 表格与 2.1 的语义表）。
+1. **One commit per Stage, one more for consumer convergence.** Do not mix an API addition with a consumer rework,  
+   or a regression cannot be attributed.
+2. **Stage only the files you changed.** Another agent may be editing this tree at the same time (`docs/plans/` already holds two parallel plans).  
+   If a file you did not change shows as modified, **leave it as it is and say so in the commit message**.
+3. **`packages/github` is a package whose build output is consumed.** After editing `src` you must rebuild, or `components` will not see it:  
+   `npm run build -w packages/github`, or all at once `./rebuild_github.sh` (the latter also runs `npm i` +  
+   clears the CRA cache). `dist/` and `es6/` are ignored by `.gitignore` (`git ls-files packages/github | grep -cE '^packages/github/(dist|es6)/'` → 0),  
+   so **artifacts are not committed** — rebuild locally.
+4. **Test files are compiled by tsc.** `tsconfig.include` is `./src/**/*.ts`, so `*.test.ts` lands in `dist/`.  
+   A wrong type in a test fails `npm run build`, and **CI builds before it tests**.
+5. **`@db-man/github` tests must mock two channels** (copy the existing shapes, do not invent your own):
+   - `Github.test.ts:4-14` (tests the `Github` class): `jest.mock('./octokit')`; the mock must carry **both**  
+     `request` and `rest.repos.{createOrUpdateFileContents,deleteFile}`. Supplying only `request` makes the write path  
+     throw `TypeError`
+   - `GithubDb.test.ts:4-36` (tests `GithubDb`): `jest.mock('./Github', () => ({ __esModule: true, default: jest.fn() }))`
+     - `createMockGithub()` lists every method `GithubDb` touches (`getFileContentAndSha`,  
+       `getContentByPath`, `getBlobContentAndSha`, `getPlainTextByPath`, `updateFile`, `deleteFile`).  
+       If the new row-level API reuses those methods the mock is enough; **if you add a method on `Github`, it must be added to  
+       `createMockGithub` in the same change**, or the case calls `undefined`
+6. **Multi-branch matching always uses `grep -nE "a|b|c"`.** Under BSD grep, `\|` alternation does not take effect and returns nothing → misread as  
+   "the object does not exist". (Hit once on this plan's first day: `getContentByPath` was nearly judged to have no consumers.)
+7. **Retry the same failure at most 2 times**; stop on the 3rd, and hand back the current state + the hypotheses tried + the suggested next step together.
 
 ---
 
-## 6. 验收
+## 5. Out of scope
 
-### 每个 Stage 都要过的通用项
+- **No touching `getContentByPathV2`**: measured, it has only the definition + its own tests (`Github.ts:162`, `Github.test.ts:181-225`)  
+  and **no real consumer at all**. Recommended: **delete** the method + its tests (dead-code cleanup) rather than reworking it onto `GithubError`.  
+  Deletion is a breaking change to a public API — to be conservative, mark it `@deprecated` first and delete it in the next major.
+- **No signature change** to `getTableRows` / `updateTableFile` / `updateRecordFile` / `deleteRecordFile`:  
+  §1.3 shows they are hot paths with 6–19 call sites. When a new capability is needed, add an optional parameter or a parallel method.
+- **No UI refactor**: `CreatePage` / `UpdatePage` only get "replace the hand-written logic with a library call"; layout and interaction stay.
+- **Do not edit other plan files under `docs/plans/`**.
+- **Do not change `dist/` or `es6/` in this plan** (build artifacts, see rule 3).
+- **No "automatic 409 retry"** (reasoning in the §2.1 table and the semantics table in 2.1).
+
+---
+
+## 6. Acceptance
+
+### Common checks every Stage must pass
 
 ```sh
-# 1. 单包测试
+# 1. test one package
 npm run test -w packages/github
 
-# 2. 类型检查（等价于 build 里的 tsc 环节；测试文件也会被检查）
+# 2. type check (equivalent to the tsc step of the build; test files are checked too)
 cd packages/github && npx tsc --noEmit --declaration false --emitDeclarationOnly false && cd ../..
 
-# 3. 构建
+# 3. build
 npm run build -w packages/github
 
-# 4. 全仓测试（会不会碰坏 components）
+# 4. whole-tree test (does anything break components)
 npm test
 ```
 
-判据：四条全 exit 0；`npm run test -w packages/github` 的用例数**只增不减**（当前 76，见  
-`2026-10-09-primary-key-val-type.md`）；覆盖率不下降（`cd packages/github && npx jest --coverage`，  
-注意 `packages/github` 的 jest 配置**没有** `coverageThreshold` 闸门，闸门只在  
-`components` 的 `test:coverage` 那一步）。
+Criteria: all four exit 0; the case count of `npm run test -w packages/github` **only grows** (currently 76, see  
+`2026-10-09-primary-key-val-type.md`); coverage does not drop (`cd packages/github && npx jest --coverage`,  
+note that `packages/github`'s jest config has **no** `coverageThreshold` gate — the gate lives only in  
+`components`' `test:coverage` step).
 
-### Stage 1 专项
+### Stage 1 specifics
 
-- 新增用例：主键为 `NUMBER` 时，`GetPageBody` / `UpdatePage` 能按 URL query 找到那一行  
-  （用一个 `primary: true, type: 'NUMBER'` 的表夹具）
-- 新增用例：主键为 `NUMBER` 时，`validatePrimaryKey` 判得出重复（否则会写入重复主键）
-- 新增用例：主键为 `NUMBER` 时，`getNewRows` 替换掉那一行而不是原样返回
-- 新增用例：`isSamePrimaryKey` 对 `null` / `undefined` 一律返回 `false`
-- 新增用例：`utils.getRecordFileName` 与 `cli/bin/processTables.mjs` 产出的文件名一致  
-  （同一个主键，如 `1e21`）
-- 新增用例：409 抛出的错误对象上 `type === 'CONFLICT'` 且 `message` 仍是  
+- new case: with a `NUMBER` primary key, `GetPageBody` / `UpdatePage` find the row from the URL query  
+  (using a table fixture with `primary: true, type: 'NUMBER'`)
+- new case: with a `NUMBER` primary key, `validatePrimaryKey` detects a duplicate (otherwise a duplicate key gets written)
+- new case: with a `NUMBER` primary key, `getNewRows` replaces that row rather than returning it unchanged
+- new case: `isSamePrimaryKey` returns `false` for both `null` / `undefined`
+- new case: `utils.getRecordFileName` and `cli/bin/processTables.mjs` produce the same file name  
+  (same key, e.g. `1e21`)
+- new case: the error thrown on a 409 has `type === 'CONFLICT'` and a `message` that is still  
   `DBMERR_UPDATE_FILE_409_CONFLICT`
-- 回归：`Settings/helpers.ts` 依赖的 `err.cause.status === 404` 判断仍成立  
-  （跑 `packages/components` 的 Settings 相关测试）
+- regression: the `err.cause.status === 404` check that `Settings/helpers.ts` depends on still holds  
+  (run the Settings tests in `packages/components`)
 
-已实现的前 4 条在：`components/src/utils.test.ts`（新建）、`components/src/components/EditorBody/helpers.test.ts`、
-`components/src/components/GetPageBody/index.test.tsx`（新建）、
-`components/src/pages/DbTablePage/UpdatePage/helpers.test.ts`、
-`components/src/pages/DbTablePage/UpdatePage/index.test.tsx`、
-`components/src/ddRender/ddRenderFnMapping.test.tsx`。
+The first 4 implemented ones live in: `components/src/utils.test.ts` (new), `components/src/components/EditorBody/helpers.test.ts`,
+`components/src/components/GetPageBody/index.test.tsx` (new),
+`components/src/pages/DbTablePage/UpdatePage/helpers.test.ts`,
+`components/src/pages/DbTablePage/UpdatePage/index.test.tsx`,
+`components/src/ddRender/ddRenderFnMapping.test.tsx`.
 
-第 5 条（`getRecordFileName` 与 `processTables.mjs` 产出一致）在
-`packages/cli/bin/processTables.test.mjs`（新建），随 1.2 落地。
+Case 5 (`getRecordFileName` and `processTables.mjs` agreeing) lives in
+`packages/cli/bin/processTables.test.mjs` (new) and landed with 1.2.
 
-### Stage 2 专项
+### Stage 2 specifics
 
-- 新增用例（`GithubDb.test.ts`）：`insertRow` 追加一行并写回整表；`updateRow` 改到的是目标行；  
-  `deleteRow` 删掉目标行；`ROW_NOT_FOUND` / `DUPLICATE_KEY` / `CONFLICT` 三条错误路径各一个用例
-- 新增用例：`message` 被原样透传到 `github.updateFile`
-- **consumer mock 兼容性**：跑 `packages/components` 全套测试，确认现有  
-  `jest.mock('@db-man/github', ...)`（见 `components/.../DbTablePage.test.tsx:21-22`、  
-  `ListPage/index.test.tsx:4` 等）不因新增方法而失败
-- 覆盖率：`packages/github` 新增方法的语句/分支覆盖率不为 0（新代码要有用例）
-- 真网冒烟（人工，可选）：`DBM_GH_TOKEN=<token> npm run tt -w packages/github`
-
----
-
-## 7. 风险与未知
-
-| 风险                        | 说明                                                                                       | 对策                                                                       |
-| ------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| **Stage 2.3 的"先有鸡还是先有蛋"** | `getDatabases` 需要 `GithubDb`（要 `dbsSchema`），而 `helpers.ts` 正是在生产 `dbsSchema`             | 执行前先验证；建议做成只依赖 `Github` 实例的静态方法/独立函数。解不了就推迟本子项                           |
-| **409 断言假绿**              | `Github.tt.ts` 的断言写在 `.catch()` 内，409 不再发生时断言不执行                                         | 改 409 后必须重跑 `npm run tt` 确认；或在提交信息里显式承认"该用例不再覆盖 409 分支"                  |
-| **行号漂移**                  | 本计划引用的行号基于 2026-10-09 23:00 状态；`primary-key-val-type` 那次改动就让 `GithubDb.ts` 第 2 行起整体 `+6` | 动手前用 `grep -nE` 复核每个引用点                                                  |
-| **normal 模式的行级操作成本**      | 每次写都要"下载全表 + 上传全表"，`large: true` 的表走 blob，大表下很慢                                          | 这是架构决定的，本计划不改；如实记在 API 的 JSDoc 里（"normal 模式写入是整表覆写，大表请用 split-table 模式"） |
-| **`message` 从可选变必填是破坏性的** | `UpdateFileType.message` 若变必填，外部 consumer 会编译失败                                          | 见 §1.4——推荐反过来把 `DeleteFileType.message` 改为可选                             |
-| **发布节奏**                  | 改动全在一个 public 包上                                                                         | 新增走 minor；删除 `getContentByPathV2` 若执行，属 major，需单独决策                      |
+- new cases (`GithubDb.test.ts`): `insertRow` appends a row and writes the whole table back; `updateRow` changes the target row;  
+  `deleteRow` removes the target row; one case each for the three error paths `ROW_NOT_FOUND` / `DUPLICATE_KEY` / `CONFLICT`
+- new case: `message` is passed through to `github.updateFile` unchanged
+- **consumer mock compatibility**: run the full `packages/components` suite and confirm the existing  
+  `jest.mock('@db-man/github', ...)` (see `components/.../DbTablePage.test.tsx:21-22`,  
+  `ListPage/index.test.tsx:4` and others) does not fail because of the new methods
+- coverage: statement/branch coverage of the new `packages/github` methods is not 0 (new code needs cases)
+- live-network smoke (manual, optional): `DBM_GH_TOKEN=<token> npm run tt -w packages/github`
 
 ---
 
-## 8. 命令速查
+## 7. Risks and unknowns
+
+| Risk                                | Detail                                                                                                                     | Mitigation                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **Stage 2.3's chicken-and-egg**     | `getDatabases` needs `GithubDb` (which needs `dbsSchema`), while `helpers.ts` is exactly what produces `dbsSchema`          | verify before starting; prefer a static method/standalone function depending only on a `Github` instance. If it cannot be solved, defer this sub-item |
+| **409 assertions false-green**      | the assertions in `Github.tt.ts` sit inside `.catch()`; when the 409 no longer happens they do not run                      | re-run `npm run tt` after the 409 change; or state explicitly in the commit message that the case no longer covers the 409 branch |
+| **Line drift**                      | the line numbers here are based on the 2026-10-09 23:00 state; the `primary-key-val-type` change alone shifted `GithubDb.ts` by `+6` from line 2 on | re-check every reference with `grep -nE` before touching anything                 |
+| **normal mode's row-level cost**    | every write means "download the whole table + upload the whole table"; `large: true` tables go through blob, and it is slow on big tables | this is an architectural given; this plan does not change it. Record it honestly in the API's JSDoc ("a normal-mode write is a whole-table overwrite; use split-table mode for big tables") |
+| **making `message` required is breaking** | if `UpdateFileType.message` becomes required, external consumers fail to compile                                       | see §1.4 — the recommendation is the other direction: make `DeleteFileType.message` optional |
+| **Release cadence**                 | every change is on one public package                                                                                      | additions go out as a minor; deleting `getContentByPathV2`, if done, is a major and needs a separate decision |
+
+---
+
+## 8. Command cheat sheet
 
 ```sh
-# 改完 packages/github/src 后让 components 看到（二者等价，后者更彻底）
+# after editing packages/github/src, make components see it (equivalent; the second is more thorough)
 npm run build -w packages/github
 ./rebuild_github.sh
 
-# 单包 / 单用例
+# one package / one case
 npm run test -w packages/github
 npm run test -w packages/github -- GithubDb
 
-# 覆盖率（无闸门，仅供观察）
+# coverage (no gate, for observation only)
 cd packages/github && npx jest --coverage
 
-# 类型检查（含测试文件）
+# type check (test files included)
 cd packages/github && npx tsc --noEmit --declaration false --emitDeclarationOnly false
 
-# 真网冒烟（不在 CI，需要真 token）
+# live-network smoke (not on CI, needs a real token)
 DBM_GH_TOKEN=<token> npm run tt -w packages/github
 
-# 全仓
+# whole tree
 npm test
-npm run test:coverage -w packages/components   # CI 的覆盖率闸门在这一步
+npm run test:coverage -w packages/components   # CI's coverage gate is this step
 
-# 定位引用点（务必 -E，勿用 \| 交替）
+# locate call sites (always -E, never \| alternation)
 grep -rnE "insertRow|updateRow|deleteRow" packages/*/src --include='*.ts' --include='*.tsx'
 ```
