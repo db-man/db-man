@@ -10,6 +10,7 @@ import EditableTable, {
 } from '../../components/EditableTable';
 import { obj2str } from '../../components/EditorBody/helpers';
 import JsonEditor from '../../components/JsonEditor';
+import { mergeColumns } from './helpers';
 
 // Type 'DbColumn[]' is not assignable to type 'TableRowType[]'.
 const convertDbColumnToTableRowType = (
@@ -21,19 +22,6 @@ const convertDbColumnToTableRowType = (
     type: column.type,
     primary: column.primary,
     description: column.description,
-  }));
-};
-
-// Type 'TableRowType[]' is not assignable to type 'DbColumn[]'.
-const convertTableRowTypeToDbColumn = (
-  rows: TableRowType[],
-): types.DbColumn[] => {
-  return rows.map((row) => ({
-    id: row.id as string,
-    name: row.name as string,
-    type: row.type as types.DbColumnType,
-    primary: row.primary as boolean | undefined,
-    description: row.description as string,
   }));
 };
 
@@ -131,7 +119,9 @@ const TableManagementEditableTable = ({
     const handleSaveColumns = () => {
       onUpdateTableSchema({
         ...defaultTableSchema,
-        columns: convertTableRowTypeToDbColumn(tableData),
+        // Backfill onto the original columns: this page only edits 5 fields, and
+        // rebuilding the columns from the rows would drop every other property.
+        columns: mergeColumns(defaultTableSchema.columns, tableData),
       });
     };
     return (

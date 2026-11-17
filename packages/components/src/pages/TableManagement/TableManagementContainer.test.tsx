@@ -7,11 +7,13 @@ import CommonPageContext from '../../contexts/commonPage';
 import TableManagementContainer from './TableManagementContainer';
 
 /**
- * A slice of a real `dbcfg.json`: the columns carry `ui:*` keys that this page
- * cannot edit and — as of `2026-11-17-table-management-save-drops-column-keys.md`
- * — does not preserve either. That is why a click on Save produces a non-empty
- * diff even without editing anything; once that bug is fixed this fixture will
- * yield an empty diff and the test below has to edit a cell first.
+ * A slice of a real `dbcfg.json`: the columns carry `primary` / `ui:*` keys this
+ * page has no cell for. Those keys are now preserved on save
+ * (`docs/plans/2026-11-17-table-management-save-keeps-column-keys.md`), so an
+ * unedited save yields an empty diff and never reaches the write — which is what
+ * the second test below pins. The first test therefore deletes a column before
+ * saving: that is what makes the save genuinely destructive, and the gate is
+ * there to put that in front of a human.
  */
 const buildDbSchemaFixture = () => ({
   name: 'iam',
@@ -63,6 +65,13 @@ describe('TableManagementContainer', () => {
   it('does not write dbcfg.json before the diff is confirmed', async () => {
     const { githubDbV2 } = renderContainer();
 
+    // Delete a column first: an unedited save is a no-op now, and this test is
+    // about a write a human has to approve.
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Delete' }))[0],
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+
     fireEvent.click(
       await screen.findByRole('button', { name: 'Save columns' }),
     );
@@ -92,5 +101,20 @@ describe('TableManagementContainer', () => {
     const [newDbSchema, sha] = githubDbV2.updateDatabaseSchema.mock.calls[0];
     expect(sha).toEqual('schema-sha');
     expect(newDbSchema.tables).toHaveLength(1);
+  });
+
+  it('writes nothing at all when nothing was changed', async () => {
+    const { githubDbV2 } = renderContainer();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Save columns' }),
+    );
+
+    // The preserved `ui:*` keys are what makes this diff empty; before that fix
+    // the same click asked the user to acknowledge deletions.
+    expect(
+      await screen.findByText('No changes, nothing committed.'),
+    ).toBeInTheDocument();
+    expect(githubDbV2.updateDatabaseSchema).not.toHaveBeenCalled();
   });
 });
