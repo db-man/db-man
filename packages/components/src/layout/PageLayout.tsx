@@ -2,7 +2,7 @@ import React from 'react';
 
 import { types } from '@db-man/github';
 import { Layout } from 'antd';
-import { Outlet, useParams } from 'react-router-dom';
+import { Outlet, useMatch, useParams } from 'react-router-dom';
 
 import BreadcrumbWrapper from './BreadcrumbWrapper';
 import LeftSideMenu from '../components/LeftSideMenu';
@@ -16,6 +16,9 @@ const { Header, Content, Sider } = Layout;
 export default function PageLayout() {
   const { dbs }: { dbs: types.DatabaseMap } = useAppContext();
   const { dbName, tableName, action, viewName } = useParams();
+  // `/_management/:dbName/create` has no `tableName`, so the params alone cannot
+  // tell the sidebar which item is current; the route match can.
+  const isCreateTablePage = Boolean(useMatch('/_management/:dbName/create'));
   return (
     <Layout>
       <Header className='header' style={{ height: '30px', lineHeight: '30px' }}>
@@ -29,6 +32,7 @@ export default function PageLayout() {
               tableName={tableName}
               action={action}
               viewName={viewName}
+              isCreateTablePage={isCreateTablePage}
             />
           ) : null}
         </Sider>

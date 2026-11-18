@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-import { UserOutlined } from '@ant-design/icons';
+import { PlusOutlined, UserOutlined } from '@ant-design/icons';
 import { Menu } from 'antd';
 import { Link } from 'react-router-dom';
 
@@ -11,9 +11,11 @@ interface LeftSideMenuProps {
   tableName?: string;
   action?: string;
   viewName?: string;
+  isCreateTablePage?: boolean;
 }
 
 const VIEWS_KEY = 'views';
+const CREATE_TABLE_KEY = 'create-table';
 
 const encodeViewKey = (dbName: string, viewName: string) =>
   `_views-${dbName}-${viewName}`;
@@ -28,6 +30,7 @@ const LeftSideMenu: React.FC<LeftSideMenuProps> = ({
   tableName = '',
   action = '',
   viewName,
+  isCreateTablePage = false,
 }) => {
   const { getTablesByDbName, getViewsByDbName } = useAppContext();
 
@@ -53,8 +56,10 @@ const LeftSideMenu: React.FC<LeftSideMenuProps> = ({
   };
 
   // if table name not given, then no menu item should be selected
-  let selectedKeys;
-  if (viewName) {
+  let selectedKeys: string[];
+  if (isCreateTablePage) {
+    selectedKeys = [CREATE_TABLE_KEY];
+  } else if (viewName) {
     selectedKeys = [encodeViewKey(dbName, viewName)];
   } else {
     selectedKeys = tableName
@@ -69,6 +74,17 @@ const LeftSideMenu: React.FC<LeftSideMenuProps> = ({
       style={{ height: '100%', borderRight: 0 }}
       onOpenChange={handleOpenChange}
       items={[
+        // create table: a flat item, not a single-child "Management" group.
+        // Keep it at the top: the sider scrolls, and its collapse trigger is
+        // pinned to the viewport bottom (`ant-layout-sider-trigger`).
+        {
+          key: CREATE_TABLE_KEY,
+          icon: <PlusOutlined />,
+          label: (
+            <Link to={`/_management/${dbName}/create`}>Create Table</Link>
+          ),
+        },
+        { type: 'divider' },
         ...getTablesByDbName(dbName).map(({ name: tName }) => ({
           key: tName,
           label: tName,
@@ -104,20 +120,6 @@ const LeftSideMenu: React.FC<LeftSideMenuProps> = ({
             key: encodeViewKey(dbName, vName),
             label: <Link to={`/_views/${dbName}/${vName}`}>{vName}</Link>,
           })),
-        },
-        // create table
-        {
-          key: 'management',
-          label: 'Management',
-          icon: <UserOutlined />,
-          children: [
-            {
-              key: 'create-table',
-              label: (
-                <Link to={`/_management/${dbName}/create`}>Create Table</Link>
-              ),
-            },
-          ],
         },
       ]}
     />
