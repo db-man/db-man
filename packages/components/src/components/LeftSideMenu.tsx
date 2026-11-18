@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import { PlusOutlined, UserOutlined } from '@ant-design/icons';
 import { Menu } from 'antd';
@@ -25,6 +25,31 @@ const encodeTableActionKey = (
   action?: string
 ) => `${dbName}-${tableName}-${action}`;
 
+/**
+ * Which menu group the route asks for, i.e. which one should be open.
+ *
+ * The single definition of that question: the `useState` initial value and the
+ * effect that follows the route both call it, so the first frame and every
+ * later navigation cannot disagree.
+ *
+ * Returns the group's key, or `''` for "open nothing".
+ */
+export const getAnchorOpenKey = (
+  tables: ReadonlyArray<{ name: string }>,
+  tableName: string,
+  viewName?: string
+): string => {
+  // a view route wins over a table route; a URL cannot carry both
+  if (viewName) {
+    return VIEWS_KEY;
+  }
+  if (!tableName) {
+    return '';
+  }
+  // a URL naming a table that is not in the schema opens nothing
+  return tables.some(({ name }) => name === tableName) ? tableName : '';
+};
+
 const LeftSideMenu: React.FC<LeftSideMenuProps> = ({
   dbName,
   tableName = '',
@@ -34,22 +59,24 @@ const LeftSideMenu: React.FC<LeftSideMenuProps> = ({
 }) => {
   const { getTablesByDbName, getViewsByDbName } = useAppContext();
 
-  const [openKeys, setOpenKeys] = useState<string[]>(() => {
-    // if view name exist, then expand the menu of views
-    if (viewName) {
-      return [VIEWS_KEY];
-    }
-    // if table name not given, then collapse all menus
-    if (!tableName) {
-      return [];
-    }
-    // if table name not exist in all tables, then collapse all menus
-    // if table name exist, then expand the menu of this table
-    const table = getTablesByDbName(dbName).find(
-      ({ name }) => name === tableName
-    );
-    return table ? [table.name] : [];
-  });
+  const tables = getTablesByDbName(dbName);
+  const anchorOpenKey = getAnchorOpenKey(tables, tableName, viewName);
+
+  const [openKeys, setOpenKeys] = useState<string[]>(() =>
+    anchorOpenKey ? [anchorOpenKey] : []
+  );
+
+  // The menu is not remounted when only the route params change (`PageLayout` is
+  // the element of the parent route), so the initial value above is a snapshot.
+  // Follow the route instead: replace, never merge — the open group means
+  // "where am I", and a log of everywhere you have been is not the same thing.
+  //
+  // `dbName` is in the list although the body does not read it: switching db is
+  // a different context and must drop a group the user opened by hand, which
+  // `anchorOpenKey` cannot signal when both dbs have a table of the same name.
+  useEffect(() => {
+    setOpenKeys(anchorOpenKey ? [anchorOpenKey] : []);
+  }, [dbName, anchorOpenKey]);
 
   const handleOpenChange = (keys: string[]) => {
     setOpenKeys(keys);
@@ -62,8 +89,12 @@ const LeftSideMenu: React.FC<LeftSideMenuProps> = ({
   } else if (viewName) {
     selectedKeys = [encodeViewKey(dbName, viewName)];
   } else {
+    // With no action segment the route is the table's own page, whose key is
+    // exactly `tableName` (the SubMenu's key), so falling back to it marks the
+    // group as current instead of asking for `iam-users-` — a key that matches
+    // nothing, which is what made `/iam/users` look unresponsive.
     selectedKeys = tableName
-      ? [encodeTableActionKey(dbName, tableName, action)]
+      ? [action ? encodeTableActionKey(dbName, tableName, action) : tableName]
       : [];
   }
   return (
@@ -85,7 +116,7 @@ const LeftSideMenu: React.FC<LeftSideMenuProps> = ({
           ),
         },
         { type: 'divider' },
-        ...getTablesByDbName(dbName).map(({ name: tName }) => ({
+        ...tables.map(({ name: tName }) => ({
           key: tName,
           label: tName,
           icon: <UserOutlined />,

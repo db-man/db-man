@@ -1,6 +1,6 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { types } from '@db-man/github';
 
 import AppRoutes from './AppRoutes';
@@ -40,6 +40,25 @@ const renderAt = (path: string) =>
       </MemoryRouter>
     </AppContext.Provider>
   );
+
+// Every table SubMenu carries `UserOutlined`, whose `aria-label="user"` joins
+// the accessible name, so `users` is announced as `user users` and an exact
+// name match finds nothing. Locate by `textContent` instead, and use
+// `aria-expanded` to tell a SubMenu title apart from a plain item.
+const submenuTitle = (label: string) =>
+  screen
+    .getAllByRole('menuitem')
+    .find(
+      (e) => e.getAttribute('aria-expanded') !== null && e.textContent === label
+    )!;
+
+// The state classes live on the `li` that wraps the entry — for a SubMenu the
+// `menuitem` is the title `div` inside that `li`, and no ARIA attribute reports
+// "this group is current" (plan §1).
+const menuItemLi = (el: HTMLElement) => {
+  // eslint-disable-next-line testing-library/no-node-access
+  return el.closest('li') as HTMLElement;
+};
 
 describe('AppRoutes', () => {
   it('renders the Settings page for "/settings"', () => {
@@ -84,5 +103,34 @@ describe('AppRoutes', () => {
     expect(
       screen.getByRole('menuitem', { name: /Create Table/ })
     ).toHaveClass('ant-menu-item-selected');
+  });
+
+  it('opens and highlights the table group when its content link is clicked', async () => {
+    // `/iam` → `/iam/users` only changes route params of the same matched
+    // route, so `PageLayout` and the sidebar are not remounted and cannot
+    // recompute a mount-time snapshot. This is the reported bug end to end.
+    renderAt('/iam');
+
+    fireEvent.click(screen.getByRole('link', { name: 'users' }));
+
+    expect(screen.getByText(/List of actions in table/i)).toBeInTheDocument();
+    // waiting on the link rather than on a class: "the user can see it" is the
+    // observable, and rc-menu registers paths in an effect after the render
+    expect(
+      await screen.findByRole('link', { name: 'List' })
+    ).toBeInTheDocument();
+    expect(submenuTitle('users')).toHaveAttribute('aria-expanded', 'true');
+    expect(menuItemLi(submenuTitle('users'))).toHaveClass(
+      'ant-menu-submenu-selected'
+    );
+  });
+
+  it('opens and highlights the table group on a direct load of /:dbName/:tableName', () => {
+    renderAt('/iam/users');
+
+    expect(submenuTitle('users')).toHaveAttribute('aria-expanded', 'true');
+    expect(menuItemLi(submenuTitle('users'))).toHaveClass(
+      'ant-menu-submenu-selected'
+    );
   });
 });
