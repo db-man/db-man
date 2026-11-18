@@ -31,3 +31,8 @@
 .dbm-table-filter {
   margin-bottom: 10px;
 }
+
+/* db landing page: the create-table action sits above the table list */
+.dbm-create-table-action {
+  margin-bottom: 10px;
+}

@@ -1,11 +1,15 @@
 import React from 'react';
-import { Outlet, Link, useParams } from 'react-router-dom';
+import { Outlet, Link, useNavigate, useParams } from 'react-router-dom';
+
+import { PlusOutlined } from '@ant-design/icons';
+import { Button } from 'antd';
 
 import { useAppContext } from '../../contexts/AppContext';
 import NotFound from '../../components/NotFound';
 
 function Database() {
   const params = useParams();
+  const navigate = useNavigate();
   const { dbs, getTablesByDbName } = useAppContext();
 
   if (!dbs) return <div>Failed to get dbs from localStorage</div>;
@@ -19,9 +23,10 @@ function Database() {
     return <NotFound name='db' />;
   }
 
+  const tablesOfSelectedDb = getTablesByDbName(dbName);
+
   const renderTableList = () => {
     if (!dbs) return null;
-    const tablesOfSelectedDb = getTablesByDbName(dbName);
     return (
       <div>
         {tablesOfSelectedDb.map(({ name: tName }) => (
@@ -37,8 +42,23 @@ function Database() {
     <div>
       {!tableName && (
         <div>
-          List of tables in DB:
-          {renderTableList()}
+          <div className='dbm-create-table-action'>
+            <Button
+              type='primary'
+              icon={<PlusOutlined />}
+              onClick={() => navigate(`/_management/${dbName}/create`)}
+            >
+              Create Table
+            </Button>
+          </div>
+          {tablesOfSelectedDb.length === 0 ? (
+            <p>This db has no tables yet.</p>
+          ) : (
+            <>
+              List of tables in DB:
+              {renderTableList()}
+            </>
+          )}
         </div>
       )}
       <Outlet />

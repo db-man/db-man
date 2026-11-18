@@ -65,4 +65,24 @@ describe('AppRoutes', () => {
     expect(screen.getByText(/List of tables in DB/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'users' })).toBeInTheDocument();
   });
+
+  it('offers Create Table on the db landing page', () => {
+    renderAt('/iam');
+
+    // The button carries `PlusOutlined`, whose aria-label joins the accessible
+    // name, so the matcher is a regex (docs/plans/2026-11-18-create-entry-placement.md §4.2).
+    expect(
+      screen.getByRole('button', { name: /Create Table/ })
+    ).toBeInTheDocument();
+  });
+
+  it('highlights the sidebar item on /_management/:dbName/create', () => {
+    // The page body needs a GitHub token (`CommonPageWrapper`), the sidebar does
+    // not — which is all this case needs: `useMatch` → prop → `selectedKeys`.
+    renderAt('/_management/iam/create');
+
+    expect(
+      screen.getByRole('menuitem', { name: /Create Table/ })
+    ).toHaveClass('ant-menu-item-selected');
+  });
 });
