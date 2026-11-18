@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { types } from '@db-man/github';
-import { Layout } from 'antd';
+import { Layout, theme } from 'antd';
 import { Outlet, useMatch, useParams } from 'react-router-dom';
 
 import BreadcrumbWrapper from './BreadcrumbWrapper';
@@ -16,16 +16,21 @@ const { Header, Content, Sider } = Layout;
 export default function PageLayout() {
   const { dbs }: { dbs: types.DatabaseMap } = useAppContext();
   const { dbName, tableName, action, viewName } = useParams();
+  const { token } = theme.useToken();
   // `/_management/:dbName/create` has no `tableName`, so the params alone cannot
   // tell the sidebar which item is current; the route match can.
   const isCreateTablePage = Boolean(useMatch('/_management/:dbName/create'));
   return (
-    <Layout>
+    // The shell has to be viewport-tall: antd's `.ant-layout` only grows to its content, so without this the
+    // sider ends where the page's content ends and the area below it is the bare body background.
+    <Layout style={{ minHeight: '100vh' }}>
       <Header className='header' style={{ height: '30px', lineHeight: '30px' }}>
         <PageHeaderContent />
       </Header>
       <Layout>
-        <Sider width={300} className='site-layout-background' collapsible>
+        {/* `light` means "use the theme's colorBgContainer", not "light theme": a dark sider's background is
+            the hard-coded #001529, which used to show as a navy strip under the menu. */}
+        <Sider width={300} theme='light' collapsible>
           {dbName && dbs[dbName] ? (
             <LeftSideMenu
               dbName={dbName}
@@ -43,11 +48,11 @@ export default function PageLayout() {
             action={action}
           />
           <Content
-            className='site-layout-background'
             style={{
               // padding: 24,
               margin: 0,
               minHeight: 280,
+              background: token.colorBgContainer,
             }}
           >
             <Outlet />
