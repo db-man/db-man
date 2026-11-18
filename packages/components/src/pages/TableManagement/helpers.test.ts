@@ -1,7 +1,7 @@
 import { types } from '@db-man/github';
 
 import { TableRowType } from '../../components/EditableTable';
-import { mergeColumns } from './helpers';
+import { decodeProp, encodeProp, mergeColumns } from './helpers';
 
 type ColumnFixture = Record<string, unknown>;
 
@@ -58,6 +58,10 @@ const toRows = (columns: ColumnFixture[]): TableRowType[] =>
     type: column.type as string,
     primary: column.primary as boolean | undefined,
     description: column.description as string | undefined,
+    // The two extended keys that got a cell of their own; `encodeProp` is the
+    // same function the component calls, so this copy cannot drift.
+    'type:createUpdatePage': encodeProp(column['type:createUpdatePage']),
+    'type:listPage': encodeProp(column['type:listPage']),
   }));
 
 const merge = (
@@ -194,5 +198,98 @@ describe('mergeColumns', () => {
 
     expect(JSON.stringify(columns)).toBe(before);
     expect(merged[0]).not.toBe(columns[0]);
+  });
+
+  it('writes the two editable props back as strings', () => {
+    const columns = buildColumns();
+    const rows = toRows(columns);
+    // `userId` had neither key; a string typed into a cell stays a string.
+    rows[0]['type:createUpdatePage'] = 'TextArea';
+    rows[0]['type:listPage'] = 'HIDE';
+
+    const merged = merge(columns, rows);
+
+    expect(merged[0]['type:createUpdatePage']).toBe('TextArea');
+    expect(merged[0]['type:listPage']).toBe('HIDE');
+  });
+
+  it('removes both props when their cells are cleared', () => {
+    const columns = buildColumns();
+    const rows = toRows(columns);
+    rows[3]['type:createUpdatePage'] = ''; // `notes` had TextArea
+    rows[3]['type:listPage'] = ''; // ... and HIDE
+
+    const merged = merge(columns, rows);
+
+    expect('type:createUpdatePage' in merged[3]).toBe(false);
+    expect('type:listPage' in merged[3]).toBe(false);
+  });
+
+  it('parses an edited array cell into an array', () => {
+    const columns = buildColumns();
+    const rows = toRows(columns);
+    // `personal_website_url` already held an array, so parse is allowed here.
+    rows[2]['type:listPage'] = '["Link","{\\"href\\":\\"x\\"}"]';
+
+    expect(merge(columns, rows)[2]['type:listPage']).toEqual([
+      'Link',
+      '{"href":"x"}',
+    ]);
+  });
+
+  it('writes a non-JSON edit on an array column as a string', () => {
+    const columns = buildColumns();
+    const rows = toRows(columns);
+    rows[2]['type:listPage'] = 'HIDEE'; // neither parseable nor the original
+
+    expect(merge(columns, rows)[2]['type:listPage']).toBe('HIDEE');
+  });
+
+  it('never turns a string column into an array, edited or not', () => {
+    const columns: ColumnFixture[] = [
+      { id: 'notes', name: 'Notes', type: 'STRING', 'type:listPage': '["a"]' },
+    ];
+    const rows = toRows(columns);
+
+    // Untouched: the string that looks like JSON must stay a string.
+    expect(merge(columns, rows)[0]['type:listPage']).toBe('["a"]');
+
+    // Edited to another JSON-looking string: still a string.
+    rows[0]['type:listPage'] = '["b"]';
+    expect(merge(columns, rows)[0]['type:listPage']).toBe('["b"]');
+  });
+
+  it('gives a new row the typed props as plain strings', () => {
+    const merged = merge(buildColumns(), [
+      {
+        id: 'brandNew',
+        name: 'Brand New',
+        type: 'STRING',
+        primary: false,
+        description: '',
+        'type:createUpdatePage': '["x"]', // looks like JSON, but the column is new
+        'type:listPage': 'HIDE',
+      },
+    ]);
+
+    expect(merged[0]['type:createUpdatePage']).toBe('["x"]');
+    expect(merged[0]['type:listPage']).toBe('HIDE');
+  });
+
+  it('round-trips encodeProp/decodeProp for every fixture value', () => {
+    buildColumns().forEach((column) => {
+      ['type:createUpdatePage', 'type:listPage'].forEach((key) => {
+        const value = column[key];
+        expect(decodeProp(encodeProp(value), value)).toEqual(value);
+      });
+    });
+  });
+
+  it('encodes an array as JSON text and a string as itself', () => {
+    expect(encodeProp(['ImageLinks', '{"imgs":[]}'])).toBe(
+      '["ImageLinks","{\\"imgs\\":[]}"]'
+    );
+    expect(encodeProp('HIDE')).toBe('HIDE');
+    expect(encodeProp(undefined)).toBe('');
   });
 });

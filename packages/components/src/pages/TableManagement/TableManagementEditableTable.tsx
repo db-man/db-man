@@ -10,19 +10,29 @@ import EditableTable, {
 } from '../../components/EditableTable';
 import { obj2str } from '../../components/EditorBody/helpers';
 import JsonEditor from '../../components/JsonEditor';
-import { mergeColumns } from './helpers';
+import * as constants from '../../constants';
+import { encodeProp, mergeColumns } from './helpers';
 
 // Type 'DbColumn[]' is not assignable to type 'TableRowType[]'.
 const convertDbColumnToTableRowType = (
   columns: types.DbColumn[],
 ): TableRowType[] => {
-  return columns.map((column) => ({
-    id: column.id,
-    name: column.name,
-    type: column.type,
-    primary: column.primary,
-    description: column.description,
-  }));
+  return columns.map((column) => {
+    // `types.DbColumn` (from @db-man/github) does not declare these two keys;
+    // they are this package's extension, see `src/types/DbColumn.ts`.
+    const props = column as unknown as Record<string, unknown>;
+    return {
+      id: column.id,
+      name: column.name,
+      type: column.type,
+      primary: column.primary,
+      description: column.description,
+      [constants.TYPE_CREATE_UPDATE_PAGE]: encodeProp(
+        props[constants.TYPE_CREATE_UPDATE_PAGE],
+      ),
+      [constants.TYPE_LIST_PAGE]: encodeProp(props[constants.TYPE_LIST_PAGE]),
+    };
+  });
 };
 
 // TODO: should merge with the columns in SchemaPage (DbTablePage/SchemaPage.tsx)
@@ -64,6 +74,21 @@ const dbTableColumns = [
     title: 'description',
     dataIndex: 'description',
     editable: true,
+  },
+  {
+    // Rendered by the Create/Update page. `'HIDE'` hides the field there.
+    title: constants.TYPE_CREATE_UPDATE_PAGE,
+    dataIndex: constants.TYPE_CREATE_UPDATE_PAGE,
+    editable: true,
+    width: '220px',
+  },
+  {
+    // Rendered by the List page. Either a render name / `[name, tpl]` pair, which
+    // is shown as JSON text, or `'HIDE'`.
+    title: constants.TYPE_LIST_PAGE,
+    dataIndex: constants.TYPE_LIST_PAGE,
+    editable: true,
+    width: '220px',
   },
 ];
 

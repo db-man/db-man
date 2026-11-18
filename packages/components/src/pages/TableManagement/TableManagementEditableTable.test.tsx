@@ -38,6 +38,14 @@ const buildTable = () => ({
       'type:listPage': ['ImageLinks', '{"imgs":[]}'],
       'type:createUpdatePage': 'MultiLineInputBox',
     },
+    {
+      // The live `iam/dbcfg.json` really has this column, with these two values.
+      id: 'this_field_will_be_hidden',
+      name: 'This Field Will Be Hidden',
+      type: 'STRING',
+      'type:createUpdatePage': 'HIDE',
+      'type:listPage': 'HIDE',
+    },
   ],
 });
 
@@ -113,5 +121,47 @@ describe('TableManagementEditableTable', () => {
     ]);
     expect(JSON.stringify(columns[0])).toBe(JSON.stringify(table.columns[0]));
     expect(JSON.stringify(columns[2])).toBe(JSON.stringify(table.columns[2]));
+  });
+
+  it('shows both extended values without entering edit mode', () => {
+    renderTable();
+
+    // `photos.type:createUpdatePage` — a plain string cell.
+    expect(screen.getByText('MultiLineInputBox')).toBeInTheDocument();
+    // The array form is shown as JSON text, which is what an edit would start from.
+    expect(
+      screen.getByText('["ImageLinks","{\\"imgs\\":[]}"]')
+    ).toBeInTheDocument();
+    // Both `HIDE` values of `this_field_will_be_hidden` are visible.
+    expect(screen.getAllByText('HIDE')).toHaveLength(2);
+  });
+
+  it('writes an edited type:listPage back and keeps the sibling key', async () => {
+    const { table, onUpdateTableSchema } = renderTable();
+
+    fireEvent.click(screen.getAllByText('Edit')[2]); // photos
+    fireEvent.change(screen.getByDisplayValue('MultiLineInputBox'), {
+      target: { value: 'TextArea' },
+    });
+    fireEvent.change(
+      screen.getByDisplayValue('["ImageLinks","{\\"imgs\\":[]}"]'),
+      { target: { value: 'HIDE' } }
+    );
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(screen.queryByText('Save')).not.toBeInTheDocument()
+    );
+
+    saveColumns();
+
+    const columns = sentColumns(onUpdateTableSchema) as unknown as Record<
+      string,
+      unknown
+    >[];
+    expect(columns[2]['type:listPage']).toBe('HIDE');
+    expect(columns[2]['type:createUpdatePage']).toBe('TextArea');
+    // Untouched columns still round-trip byte-identically.
+    expect(JSON.stringify(columns[0])).toBe(JSON.stringify(table.columns[0]));
+    expect(JSON.stringify(columns[3])).toBe(JSON.stringify(table.columns[3]));
   });
 });
