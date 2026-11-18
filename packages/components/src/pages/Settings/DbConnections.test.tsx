@@ -85,6 +85,27 @@ describe('DbConnections', () => {
     expect(storage.get).toHaveBeenCalledWith(constants.LS_KEY_DB_CONNECTIONS);
   });
 
+  it('reloads the schema from the Reload schema button, using the stored connection', async () => {
+    localStorage.setItem(
+      constants.LS_KEY_GITHUB_PERSONAL_ACCESS_TOKEN,
+      'tok'
+    );
+    localStorage.setItem(constants.LS_KEY_GITHUB_OWNER, 'db-man');
+    localStorage.setItem(constants.LS_KEY_GITHUB_REPO_NAME, 'db');
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reload schema' }));
+
+    await waitFor(() => {
+      expect(reloadDbsSchemaAsync).toHaveBeenCalledWith(
+        'tok',
+        'db-man',
+        'db',
+        expect.anything()
+      );
+    });
+  });
+
   it('saves the table data into the given storage', async () => {
     const { storage } = renderPage();
 

@@ -58,6 +58,7 @@ const context: PageContextType = {
 
 const appContext = (tables: any[] = []): AppContextProps => ({
   dbs: {},
+  setDbs: jest.fn(),
   getTablesByDbName: () => tables,
   getViewsByDbName: () => [],
   getViewByDbNameViewName: () => null,

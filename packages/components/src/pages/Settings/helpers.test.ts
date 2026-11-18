@@ -4,9 +4,15 @@ import type { MessageInstance } from 'antd/es/message/interface';
 import * as constants from '../../constants';
 import { errMsg } from '../../utils';
 
-import { reloadDbsSchemaAsync, saveConnectionToLocalStorage } from './helpers';
+import {
+  InvalidDbsSchemaError,
+  reloadDbsSchemaAsync,
+  saveConnectionToLocalStorage,
+  syncDbsSchemaAsync,
+  validateDbsSchema,
+} from './helpers';
 
-// `reloadDbsSchemaAsync` builds its own client with `new GithubV2(...)`, so the
+// `syncDbsSchemaAsync` builds its own client with `new GithubV2(...)`, so the
 // value has to be injected through a module mock. There is nothing to pass in.
 jest.mock('@db-man/github', () => ({
   GithubV2: jest.fn(),
@@ -56,7 +62,7 @@ const makeGithubV2 = () => {
   return client;
 };
 
-const table = {
+const table: types.DbTable = {
   name: 'users',
   columns: [{ id: 'userId', name: 'User ID', type: 'STRING' }],
 };
@@ -83,6 +89,12 @@ const resolveSchema = (
   } as unknown as types.FileContentAndSha);
 };
 
+const expectNothingWritten = () => {
+  expect(localStorage.getItem(constants.LS_KEY_GITHUB_REPO_PATH)).toBeNull();
+  expect(localStorage.getItem(constants.LS_KEY_GITHUB_REPO_MODES)).toBeNull();
+  expect(localStorage.getItem(constants.LS_KEY_DBS_SCHEMA)).toBeNull();
+};
+
 describe('saveConnectionToLocalStorage', () => {
   it('should write the token, the owner and the repo name', () => {
     saveConnectionToLocalStorage('tok', 'owner1', 'repo1');
@@ -94,6 +106,179 @@ describe('saveConnectionToLocalStorage', () => {
     expect(localStorage.getItem(constants.LS_KEY_GITHUB_REPO_NAME)).toBe(
       'repo1',
     );
+  });
+});
+
+describe('validateDbsSchema', () => {
+  it('should return no problem for a valid map', () => {
+    expect(validateDbsSchema({ iam: dbSchema })).toEqual([]);
+    expect(validateDbsSchema({})).toEqual([]);
+  });
+
+  it('should report a missing database name', () => {
+    expect(validateDbsSchema({ iam: { ...dbSchema, name: '' } })).toEqual([
+      'Missing database name, dbName:iam',
+    ]);
+  });
+
+  it('should report a missing database description', () => {
+    expect(
+      validateDbsSchema({ iam: { ...dbSchema, description: '' } }),
+    ).toEqual(['Missing database description, dbName:iam']);
+  });
+
+  it('should report a database with no tables field instead of throwing', () => {
+    const broken = {
+      ...dbSchema,
+      tables: undefined,
+    } as unknown as types.DatabaseSchema;
+
+    expect(validateDbsSchema({ iam: broken })).toEqual([
+      'Missing tables, dbName:iam',
+    ]);
+  });
+
+  it('should report a table with no columns field instead of throwing', () => {
+    const broken = {
+      ...dbSchema,
+      tables: [{ name: 'users' }],
+    } as unknown as types.DatabaseSchema;
+
+    expect(validateDbsSchema({ iam: broken })).toEqual([
+      'Missing table columns, tableName: users, dbName:iam',
+    ]);
+  });
+
+  it('should report a table without a name', () => {
+    expect(validateDbsSchema({ iam: { ...dbSchema, tables: [{ ...table, name: '' }] } })).toEqual([
+      'Missing table name, dbName:iam, index:0',
+    ]);
+  });
+
+  it('should report the three missing column fields', () => {
+    const column = { id: '', name: '', type: '' } as unknown as types.DbColumn;
+
+    expect(
+      validateDbsSchema({
+        iam: { ...dbSchema, tables: [{ ...table, columns: [column] }] },
+      }),
+    ).toEqual([
+      'Missing column id, tableName: users, dbName:iam, colIndex:0',
+      'Missing column name, tableName: users, dbName:iam, colIndex:0',
+      'Missing column type, tableName: users, dbName:iam, colIndex:0',
+    ]);
+  });
+
+  it('should report every database, not just the first one', () => {
+    const errors = validateDbsSchema({
+      iam: { ...dbSchema, name: '' },
+      blog: { ...dbSchema, description: '' },
+    } as types.DatabaseMap);
+
+    expect(errors).toEqual([
+      'Missing database name, dbName:iam',
+      'Missing database description, dbName:blog',
+    ]);
+  });
+});
+
+describe('syncDbsSchemaAsync', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('should return the map and write the three keys', async () => {
+    const githubV2 = makeGithubV2();
+    resolveSchema(githubV2, dbSchema);
+
+    const result = await syncDbsSchemaAsync('tok', 'owner', 'repo');
+
+    expect(result).toEqual({ iam: dbSchema });
+    expect(localStorage.getItem(constants.LS_KEY_GITHUB_REPO_PATH)).toBe('dbs');
+    expect(localStorage.getItem(constants.LS_KEY_GITHUB_REPO_MODES)).toBe(
+      'split-table',
+    );
+    expect(
+      JSON.parse(localStorage.getItem(constants.LS_KEY_DBS_SCHEMA) as string),
+    ).toEqual({ iam: dbSchema });
+  });
+
+  it('should throw when dbs.json cannot be read, and write nothing', async () => {
+    const githubV2 = makeGithubV2();
+    githubV2.getDbsCfg.mockRejectedValue(new Error('boom'));
+
+    await expect(syncDbsSchemaAsync('tok', 'owner', 'repo')).rejects.toThrow(
+      'Failed to get dbs.json! Reason: boom.',
+    );
+    expectNothingWritten();
+  });
+
+  it('should throw when dbs.json carries no repoPath, and write nothing', async () => {
+    const githubV2 = makeGithubV2();
+    githubV2.getDbsCfg.mockResolvedValue({
+      content: { dbModes: 'split-table' },
+      sha: 'sha0',
+    });
+
+    await expect(syncDbsSchemaAsync('tok', 'owner', 'repo')).rejects.toThrow(
+      'Repo path not found in dbs.json!',
+    );
+    expectNothingWritten();
+  });
+
+  it('should throw when dbs.json carries no dbModes, and write nothing', async () => {
+    const githubV2 = makeGithubV2();
+    githubV2.getDbsCfg.mockResolvedValue({
+      content: {
+        repoPath: 'dbs',
+      } as unknown as types.DbsCfgContentAndShaType['content'],
+      sha: 'sha0',
+    });
+
+    await expect(syncDbsSchemaAsync('tok', 'owner', 'repo')).rejects.toThrow(
+      'DB modes not found in dbs.json!',
+    );
+    expectNothingWritten();
+  });
+
+  it('should throw InvalidDbsSchemaError for a database without a name', async () => {
+    const githubV2 = makeGithubV2();
+    resolveSchema(githubV2, { ...dbSchema, name: '' });
+
+    const error = await syncDbsSchemaAsync('tok', 'owner', 'repo').catch(
+      (err) => err,
+    );
+
+    expect(error).toBeInstanceOf(InvalidDbsSchemaError);
+    expect(error.errors).toEqual(['Missing database name, dbName:iam']);
+    expectNothingWritten();
+  });
+
+  it('should throw InvalidDbsSchemaError for a table with no columns field', async () => {
+    const githubV2 = makeGithubV2();
+    resolveSchema(githubV2, {
+      ...dbSchema,
+      // No `columns` field at all — an empty array would not trigger the bug.
+      tables: [{ name: 'users' }],
+    } as unknown as types.DatabaseSchema);
+
+    await expect(syncDbsSchemaAsync('tok', 'owner', 'repo')).rejects.toThrow(
+      'Missing table columns, tableName: users, dbName:iam',
+    );
+    expectNothingWritten();
+  });
+
+  it('should throw InvalidDbsSchemaError for a database with no tables field', async () => {
+    const githubV2 = makeGithubV2();
+    resolveSchema(githubV2, {
+      ...dbSchema,
+      tables: undefined,
+    } as unknown as types.DatabaseSchema);
+
+    await expect(syncDbsSchemaAsync('tok', 'owner', 'repo')).rejects.toThrow(
+      'Missing tables, dbName:iam',
+    );
+    expectNothingWritten();
   });
 });
 
@@ -130,6 +315,7 @@ describe('reloadDbsSchemaAsync', () => {
 
     expect(errMsgMock).toHaveBeenCalledWith(
       expect.stringContaining('Failed to get dbs.json! Reason: boom'),
+      expect.anything(),
     );
     expect(githubV2.listDir).not.toHaveBeenCalled();
     expect(localStorage.getItem(constants.LS_KEY_GITHUB_REPO_PATH)).toBeNull();
@@ -144,7 +330,10 @@ describe('reloadDbsSchemaAsync', () => {
 
     await reloadDbsSchemaAsync('tok', 'owner', 'repo', makeMessageApi());
 
-    expect(errMsgMock).toHaveBeenCalledWith('Repo path not found in dbs.json!');
+    expect(errMsgMock).toHaveBeenCalledWith(
+      'Repo path not found in dbs.json!',
+      expect.anything(),
+    );
     expect(githubV2.listDir).not.toHaveBeenCalled();
     expect(localStorage.getItem(constants.LS_KEY_GITHUB_REPO_MODES)).toBeNull();
   });
@@ -162,7 +351,10 @@ describe('reloadDbsSchemaAsync', () => {
 
     await reloadDbsSchemaAsync('tok', 'owner', 'repo', makeMessageApi());
 
-    expect(errMsgMock).toHaveBeenCalledWith('DB modes not found in dbs.json!');
+    expect(errMsgMock).toHaveBeenCalledWith(
+      'DB modes not found in dbs.json!',
+      expect.anything(),
+    );
     expect(githubV2.listDir).not.toHaveBeenCalled();
     expect(localStorage.getItem(constants.LS_KEY_DBS_SCHEMA)).toBeNull();
   });
@@ -274,20 +466,42 @@ describe('reloadDbsSchemaAsync', () => {
       });
     });
 
-    it('should throw instead of reporting a table without a columns field', async () => {
-      // Known bug: the guard pushes "Missing table columns", but the next line
-      // calls `table.columns.forEach` anyway, so a table without the field
-      // never gets its error message - it blows up with a TypeError first.
+    it('should report a table without a columns field instead of throwing', async () => {
+      // Used to be a TypeError: the guard pushed "Missing table columns" and
+      // then called `table.columns.forEach` anyway, so the message never
+      // survived to the caller.
       const githubV2 = makeGithubV2();
       resolveSchema(githubV2, {
         ...dbSchema,
         // No `columns` field at all — an empty array would not trigger the bug.
-        tables: [{ name: 'users' } as types.DbTable],
-      });
+        tables: [{ name: 'users' }],
+      } as unknown as types.DatabaseSchema);
+      const messageApi = makeMessageApi();
 
       await expect(
-        reloadDbsSchemaAsync('tok', 'owner', 'repo', makeMessageApi()),
-      ).rejects.toThrow(TypeError);
+        reloadDbsSchemaAsync('tok', 'owner', 'repo', messageApi),
+      ).resolves.toBeUndefined();
+      expect(messageApi.error).toHaveBeenCalledWith(
+        'DB schema is invalid! Will not save to localStorage!',
+      );
+      expect(localStorage.getItem(constants.LS_KEY_DBS_SCHEMA)).toBeNull();
+    });
+
+    it('should report a database without a tables field instead of throwing', async () => {
+      const githubV2 = makeGithubV2();
+      resolveSchema(githubV2, {
+        ...dbSchema,
+        tables: undefined,
+      } as unknown as types.DatabaseSchema);
+      const messageApi = makeMessageApi();
+
+      await expect(
+        reloadDbsSchemaAsync('tok', 'owner', 'repo', messageApi),
+      ).resolves.toBeUndefined();
+      expect(messageApi.error).toHaveBeenCalledWith(
+        'DB schema is invalid! Will not save to localStorage!',
+      );
+      expect(localStorage.getItem(constants.LS_KEY_DBS_SCHEMA)).toBeNull();
     });
   });
 });

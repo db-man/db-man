@@ -1,19 +1,20 @@
 import { useContext, useState } from 'react';
 
-import { Tabs, Button, Alert, message, Typography } from 'antd';
+import { Tabs, Button, Alert, message } from 'antd';
 import { types } from '@db-man/github';
 
 import CommonPageContext from '../../contexts/commonPage';
+import { useAppContext } from '../../contexts/AppContext';
 import JsonEditor, { FormValueType } from '../../components/JsonEditor';
 import { obj2str } from '../../components/EditorBody/helpers';
 import StringFormFieldValue from '../../components/StringFormFieldValue';
 import CommitSuccessMessage from '../../components/CommitSuccessMessage';
-import { reloadDbsSchemaAsync } from '../../pages/Settings/helpers';
+import {
+  syncDbsSchemaAsync,
+  validateDbsSchema,
+} from '../../pages/Settings/helpers';
 
 import * as constants from '../../constants';
-
-// Use `Typography` so can apply dark theme to text
-const { Text } = Typography;
 
 const defaultFormValues: FormValueType = {
   name: '',
@@ -23,6 +24,7 @@ const defaultFormValues: FormValueType = {
 
 const CreateDbPage = () => {
   const { githubDbV2 } = useContext(CommonPageContext);
+  const { setDbs } = useAppContext();
   const [messageApi, contextHolder] = message.useMessage();
 
   const [formValues, setFormValues] = useState(defaultFormValues);
@@ -47,34 +49,62 @@ const CreateDbPage = () => {
       ...formValues,
     } as types.DatabaseSchema;
 
+    // Refuse to commit something the sync would reject seconds later: the schema
+    // validation is all-or-nothing, so one bad dbcfg.json leaves every db out of
+    // localStorage and the new one would never reach the nav.
+    const errors = validateDbsSchema({ [dbConfig.name]: dbConfig });
+    if (errors.length) {
+      setErrorMessage(errors.join(' '));
+      return;
+    }
+
+    const token =
+      localStorage.getItem(constants.LS_KEY_GITHUB_PERSONAL_ACCESS_TOKEN) || '';
+    const owner = localStorage.getItem(constants.LS_KEY_GITHUB_OWNER) || '';
+    const repo = localStorage.getItem(constants.LS_KEY_GITHUB_REPO_NAME) || '';
+
     setSaveLoading(true);
     try {
       const _result = await githubDbV2?.createDatabaseSchema(dbConfig);
 
-      if (_result) {
-        messageApi.success(
-          <CommitSuccessMessage
-            message="Database schema created."
-            url={_result.commit.html_url}
-          />,
-          10,
+      if (!_result) return;
+
+      messageApi.success(
+        <CommitSuccessMessage
+          message="Database schema created."
+          url={_result.commit.html_url}
+        />,
+        10,
+      );
+
+      // A separate try on purpose: the commit has already happened, so a failure
+      // to re-read the schema must never be reported as "create failed".
+      try {
+        const dbsSchema = await syncDbsSchemaAsync(token, owner, repo);
+        setDbs(dbsSchema);
+        if (!dbsSchema[dbConfig.name]) {
+          messageApi.warning(
+            'Committed, but the GitHub directory listing does not show this database yet. Retry from Settings → Reload schema in a minute.',
+            10,
+          );
+        }
+      } catch (err) {
+        messageApi.warning(
+          `Committed to GitHub, but the local schema was not refreshed: ${
+            err instanceof Error ? err.message : 'Unknown error'
+          }`,
         );
       }
+
+      // Cleared either way: without the page reload a second click would PUT the
+      // same path again and surface as "Failed to create database schema".
+      changeBothFormAndJsonEditor(defaultFormValues);
     } catch (err) {
       console.error('createDatabaseSchema, err:', err);
       setErrorMessage('Failed to create database schema on server!');
+    } finally {
+      setSaveLoading(false);
     }
-
-    setSaveLoading(false);
-  };
-
-  const handleReloadDbsSchema = () => {
-    reloadDbsSchemaAsync(
-      localStorage.getItem(constants.LS_KEY_GITHUB_PERSONAL_ACCESS_TOKEN) || '',
-      localStorage.getItem(constants.LS_KEY_GITHUB_OWNER) || '',
-      localStorage.getItem(constants.LS_KEY_GITHUB_REPO_NAME) || '',
-      messageApi,
-    );
   };
 
   const tabsItems = [
@@ -130,9 +160,7 @@ const CreateDbPage = () => {
           onClick={handleFormSubmit}
         >
           Create
-        </Button>{' '}
-        <Text>|</Text>{' '}
-        <Button onClick={handleReloadDbsSchema}>Reload DBs Schema</Button>
+        </Button>
       </div>
     </div>
   );

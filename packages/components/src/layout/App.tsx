@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { types } from '@db-man/github';
 import { ConfigProvider, theme } from 'antd';
@@ -12,8 +12,13 @@ import { AppContext } from '../contexts/AppContext';
 const { defaultAlgorithm, darkAlgorithm } = theme;
 
 export default function App() {
-  const dbs: types.DatabaseMap = JSON.parse(
-    localStorage.getItem(LS_KEY_DBS_SCHEMA) || '{}'
+  /**
+   * The snapshot is read once (lazily) instead of on every render. React state
+   * is what the tree renders from; localStorage stays the storage every client
+   * is built from, and `setDbs` is what keeps the two in step after a create.
+   */
+  const [dbs, setDbs] = useState<types.DatabaseMap>(() =>
+    JSON.parse(localStorage.getItem(LS_KEY_DBS_SCHEMA) || '{}')
   );
 
   useEffect(() => {
@@ -27,6 +32,7 @@ export default function App() {
     <AppContext.Provider
       value={{
         dbs,
+        setDbs,
         getTablesByDbName: (dbName: string) => {
           return dbs[dbName].tables || [];
         },

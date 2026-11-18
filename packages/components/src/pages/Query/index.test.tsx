@@ -25,6 +25,7 @@ const dbs = {
 
 const appContext: AppContextProps = {
   dbs,
+  setDbs: jest.fn(),
   getTablesByDbName: (dbName: string) => {
     const db = dbs[dbName];
     if (!db) {

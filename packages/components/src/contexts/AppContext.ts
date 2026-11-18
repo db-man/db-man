@@ -4,6 +4,7 @@ import { types } from '@db-man/github';
 
 export interface AppContextProps {
   dbs: types.DatabaseMap;
+  setDbs: (dbs: types.DatabaseMap) => void;
   getTablesByDbName: (dbName: string) => types.DbTable[];
   getViewsByDbName: (dbName: string) => types.DbView[];
   getViewByDbNameViewName: (

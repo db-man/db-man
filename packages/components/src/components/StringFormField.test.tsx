@@ -16,6 +16,7 @@ const tables = [
 
 const appCtx = {
   dbs: {},
+  setDbs: jest.fn(),
   getTablesByDbName: () => tables,
   getViewsByDbName: () => [],
   getViewByDbNameViewName: () => null,

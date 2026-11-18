@@ -136,6 +136,16 @@ upgrade workflow.
   `1e_21.json` — a row the portal could never open. Anything that turns a primary key into a path
   calls it; see `docs/plans/2026-10-09-github-api-surface-gaps.md` §3.1.2.
 - `formatDate` depends on `TZ=Asia/Shanghai`; CI supplies it through `env`, not the test script.
+- **`GithubDbV2` captures the schema at construction.** It reads `this.dbsSchema` in `getTableSchema`
+  (`GithubDbV2.ts:246`, `:249`), and `DbTablePage.tsx:26` keeps one client in a `useRef` — so a schema
+  refresh while that page is mounted is invisible to it. `CommonPageWrapper.tsx:24` escapes this only
+  by constructing on every render. Anything that updates the schema from inside a table page must
+  rebuild the client, not just the context (`setDbs`).
+- **Every GitHub request is sent with `cache: 'no-store'`** (`packages/github/src/octokit.ts`). GitHub
+  serves Contents API reads with `cache-control: private, max-age=60` — files *and* directory listings
+  — so without it a read right after a write can return the pre-write tree. Do not remove it, and do
+  not replace it with `cache: 'no-cache'`: the `ETag` is not a content hash (three different
+  directories returned the same one), so conditional requests would not be correct.
 - Doc drift: root `DEVELOP.md` quotes `"test": "TZ=Asia/Shanghai lerna run test"`, but the real root
   script is `npm run test --workspaces`. `README.md` links `packages/insights`, which does not exist.
 

@@ -115,6 +115,17 @@ const DbConnections = ({ storage }: { storage: StorageType }) => {
     alert('Finish reset, refresh the webpage.');
   };
 
+  const handleReloadSchema = () => {
+    // The recovery path for edits made out of band on github.com: re-read
+    // dbs.json and every dbcfg.json, then reload the window.
+    reloadDbsSchemaAsync(
+      localStorage.getItem(constants.LS_KEY_GITHUB_PERSONAL_ACCESS_TOKEN) || '',
+      localStorage.getItem(constants.LS_KEY_GITHUB_OWNER) || '',
+      localStorage.getItem(constants.LS_KEY_GITHUB_REPO_NAME) || '',
+      messageApi,
+    );
+  };
+
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
 
@@ -192,6 +203,9 @@ const DbConnections = ({ storage }: { storage: StorageType }) => {
         )}
         onSaveTableData={handleDbConnectionSave}
       />
+      <Tooltip title="Re-read dbs.json and every dbcfg.json from GitHub, then reload the page.">
+        <Button onClick={handleReloadSchema}>Reload schema</Button>
+      </Tooltip>{' '}
       <Tooltip title="Export the database connection configs to a JSON file.">
         <Button onClick={handleExport}>Export</Button>
       </Tooltip>{' '}

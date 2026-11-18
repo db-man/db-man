@@ -53,6 +53,7 @@ const defaultValues = { name: 'chenyang', age: 30, active: true } as RowType;
 
 const appCtx = {
   dbs: {},
+  setDbs: jest.fn(),
   getTablesByDbName: () => [],
   getViewsByDbName: () => [],
   getViewByDbNameViewName: () => null,

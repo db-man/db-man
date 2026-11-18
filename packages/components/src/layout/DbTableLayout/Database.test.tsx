@@ -28,6 +28,7 @@ const dbs: types.DatabaseMap = {
 
 const appContextValue: AppContextProps = {
   dbs,
+  setDbs: jest.fn(),
   getTablesByDbName: (dbName: string) => dbs[dbName]?.tables || [],
   getViewsByDbName: (dbName: string) => dbs[dbName]?.views || [],
   getViewByDbNameViewName: (dbName: string, viewName: string) =>

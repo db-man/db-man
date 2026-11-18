@@ -37,6 +37,7 @@ function renderDetail({
     <AppContext.Provider
       value={{
         dbs: {},
+        setDbs: jest.fn(),
         getTablesByDbName: () => [],
         getViewsByDbName: () => [],
         getViewByDbNameViewName: () => null,
