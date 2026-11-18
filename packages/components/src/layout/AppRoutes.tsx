@@ -14,6 +14,7 @@ import Action from './DbTableLayout/Action';
 import PageLayout from './PageLayout';
 import CommonPageWrapper from './CommonPageWrapper';
 import TableManagementPage from '../pages/TableManagement';
+import Home from '../pages/Home';
 
 export default function AppRoutes() {
   return (
@@ -23,6 +24,9 @@ export default function AppRoutes() {
         element={<IframePageWrapper />}
       />
       <Route path="/" element={<PageLayout />}>
+        {/* Without this, `/` matches the layout route and renders an empty
+            `<Outlet />` — a blank first screen with a highlighted Home nav item. */}
+        <Route index element={<Home />} />
         <Route path="settings" element={<Settings />} />
         <Route
           path="query"

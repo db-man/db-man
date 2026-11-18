@@ -61,6 +61,15 @@ describe('Database', () => {
     expect(screen.getByText('CREATE TABLE TARGET')).toBeInTheDocument();
   });
 
+  it('links a table straight to its rows instead of to the redirecting URL', () => {
+    renderAt('/iam');
+
+    expect(screen.getByRole('link', { name: 'users' })).toHaveAttribute(
+      'href',
+      '/iam/users/list'
+    );
+  });
+
   it('offers the same action for a db with no tables', () => {
     renderAt('/empty');
 

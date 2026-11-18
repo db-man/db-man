@@ -6,6 +6,18 @@ import { types } from '@db-man/github';
 import AppRoutes from './AppRoutes';
 import { AppContext, AppContextProps } from '../contexts/AppContext';
 
+// The action-less table URL redirects to the list (docs/plans/
+// 2026-11-19-home-page-catalogue.md D4), so a click from `/iam` now mounts
+// `DbTablePage`, which wants a GitHub token and a network. Stub it.
+//
+// The factory returns a string rather than JSX on purpose: `jest.mock` calls are
+// hoisted above the imports, so a factory that referenced the React binding
+// would throw "Cannot access 'React' before initialization".
+jest.mock('../pages/DbTablePage/DbTablePage', () => ({
+  __esModule: true,
+  default: () => 'DB TABLE PAGE STUB',
+}));
+
 // `PageLayout` calls `useAppContext()`, which throws when there is no provider.
 // That is why rendering `<AppRoutes />` on its own used to fail, and why this
 // test file was disabled. Always wrap it in `AppContext.Provider`.
@@ -70,6 +82,17 @@ describe('AppRoutes', () => {
     ).toBeInTheDocument();
   });
 
+  it('renders the catalogue of what can be read at "/"', () => {
+    renderAt('/');
+
+    expect(screen.getByRole('heading', { name: 'iam' })).toBeInTheDocument();
+    // One click to the rows: the catalogue links to the action, not the table.
+    expect(screen.getByRole('link', { name: 'users' })).toHaveAttribute(
+      'href',
+      '/iam/users/list'
+    );
+  });
+
   it('renders "db not found" when the db has no schema', () => {
     renderAt('/foo');
 
@@ -114,7 +137,12 @@ describe('AppRoutes', () => {
 
     fireEvent.click(screen.getByRole('link', { name: 'users' }));
 
-    expect(screen.getByText(/List of actions in table/i)).toBeInTheDocument();
+    // The click lands on `/iam/users`, which has no action, so `Table.tsx`
+    // redirects to the list. The transfer screen that used to be here is gone.
+    expect(
+      screen.queryByText(/List of actions in table/i)
+    ).not.toBeInTheDocument();
+    expect(await screen.findByText('DB TABLE PAGE STUB')).toBeInTheDocument();
     // waiting on the link rather than on a class: "the user can see it" is the
     // observable, and rc-menu registers paths in an effect after the render
     expect(

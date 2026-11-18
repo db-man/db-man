@@ -36,3 +36,28 @@
 .dbm-create-table-action {
   margin-bottom: 10px;
 }
+
+/* home: the catalogue of what can be read. The 720px cap keeps a 3-row list
+   from stretching across a wide window; without it the rows float far from the
+   db heading they belong to. */
+.dbm-home {
+  max-width: 720px;
+  padding: 10px 0;
+}
+
+.dbm-home-db + .dbm-home-db {
+  margin-top: 24px;
+}
+
+/* "Views" / "Tables": a group label. The db name above it is the heading. */
+.dbm-home-group {
+  display: block;
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+.dbm-home-actions {
+  display: flex;
+  gap: 16px;
+  margin-top: 24px;
+}

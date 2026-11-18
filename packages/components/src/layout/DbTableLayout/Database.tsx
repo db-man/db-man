@@ -31,7 +31,9 @@ function Database() {
       <div>
         {tablesOfSelectedDb.map(({ name: tName }) => (
           <li key={tName}>
-            <Link to={`/${dbName}/${tName}`}>{tName}</Link>
+            {/* `/list` rather than the bare table URL: the bare one redirects
+                (see `Table.tsx`), and linking to the destination saves the hop. */}
+            <Link to={`/${dbName}/${tName}/list`}>{tName}</Link>
           </li>
         ))}
       </div>
