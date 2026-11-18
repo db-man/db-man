@@ -1,4 +1,27 @@
-import { getUrlParams, isSamePrimaryKey } from './utils';
+import type { types } from '@db-man/github';
+
+import {
+  expandDbTableNames,
+  getUrlParams,
+  isSamePrimaryKey,
+  readSelectedTableNames,
+  writeSelectedTableNames,
+} from './utils';
+import { LS_QUERY_PAGE_SELECTED_TABLE_NAMES } from './constants';
+
+// `setupTests` seeds `dbm_dbs_schema` in an older shape (an array under `iam`),
+// so the cache used by these cases is built here instead of being read from it.
+const dbs = {
+  iam: {
+    name: 'iam',
+    description: '',
+    tables: [
+      { name: 'users', columns: [] },
+      { name: 'roles', columns: [] },
+    ],
+  },
+  empty: { name: 'empty', description: '', tables: [] },
+} as unknown as types.DatabaseMap;
 
 describe('isSamePrimaryKey', () => {
   it('matches two equal strings', () => {
@@ -55,5 +78,79 @@ describe('getUrlParams', () => {
     window.history.replaceState({}, '', `/iam/users/update?userId=1&name=${encodeURIComponent('张 三')}`);
 
     expect(getUrlParams()).toEqual({ userId: '1', name: '张 三' });
+  });
+});
+
+describe('expandDbTableNames', () => {
+  it('passes a table-level value through untouched', () => {
+    expect(expandDbTableNames(['iam/users'], dbs)).toEqual({
+      tableNames: ['iam/users'],
+      unresolved: [],
+    });
+  });
+
+  it('expands a db-level value into the tables of that db', () => {
+    // This is the reported bug at the unit level: the tree select emits 'iam'
+    // when the whole db is checked (even when the tables are checked one by
+    // one), and the fetch path turns that into `undefined.data.json`.
+    expect(expandDbTableNames(['iam'], dbs)).toEqual({
+      tableNames: ['iam/users', 'iam/roles'],
+      unresolved: [],
+    });
+  });
+
+  it('reports an unknown db instead of inventing a table name', () => {
+    expect(expandDbTableNames(['nope'], dbs)).toEqual({
+      tableNames: [],
+      unresolved: ['nope'],
+    });
+  });
+
+  it('reports a db that the cache knows with no tables', () => {
+    expect(expandDbTableNames(['empty'], dbs)).toEqual({
+      tableNames: [],
+      unresolved: ['empty'],
+    });
+  });
+
+  it('returns each table once when a db and one of its tables are both present', () => {
+    expect(expandDbTableNames(['iam', 'iam/users'], dbs).tableNames).toEqual([
+      'iam/users',
+      'iam/roles',
+    ]);
+  });
+
+  it('only ever emits `db/table` values', () => {
+    const inputs = [
+      ['iam/users'],
+      ['iam'],
+      ['nope'],
+      ['empty'],
+      ['iam', 'iam/users'],
+    ];
+
+    inputs.forEach((names) => {
+      expandDbTableNames(names, dbs).tableNames.forEach((tableName) => {
+        expect(tableName).toContain('/');
+        expect(tableName.split('/')).toHaveLength(2);
+        expect(tableName).not.toContain('undefined');
+      });
+    });
+  });
+});
+
+describe('selected table names in localStorage', () => {
+  afterEach(() => {
+    localStorage.removeItem(LS_QUERY_PAGE_SELECTED_TABLE_NAMES);
+  });
+
+  it('reads an empty list when nothing was stored', () => {
+    expect(readSelectedTableNames()).toEqual([]);
+  });
+
+  it('reads back what was written', () => {
+    writeSelectedTableNames(['iam/users', 'iam/roles']);
+
+    expect(readSelectedTableNames()).toEqual(['iam/users', 'iam/roles']);
   });
 });

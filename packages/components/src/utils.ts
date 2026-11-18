@@ -1,6 +1,8 @@
 import { message } from 'antd';
 import type { types } from '@db-man/github';
 
+import { LS_QUERY_PAGE_SELECTED_TABLE_NAMES } from './constants';
+
 /**
  * Whether two primary key values mean the same record.
  *
@@ -27,6 +29,80 @@ export const isSamePrimaryKey = (
 export const getUrlParams = () => {
   const urlSearchParams = new URLSearchParams(window.location.search);
   return Object.fromEntries(urlSearchParams.entries());
+};
+
+/**
+ * The tables the Query page and the View page load, as persisted across reloads.
+ *
+ * The value is **always** table-level (`iam/users`), never db-level (`iam`), even
+ * though the tree select can emit either: see `expandDbTableNames`.
+ */
+export const readSelectedTableNames = (): string[] =>
+  JSON.parse(localStorage.getItem(LS_QUERY_PAGE_SELECTED_TABLE_NAMES) || '[]');
+
+export const writeSelectedTableNames = (tableNames: string[]) => {
+  localStorage.setItem(
+    LS_QUERY_PAGE_SELECTED_TABLE_NAMES,
+    JSON.stringify(tableNames),
+  );
+};
+
+export interface ExpandedDbTableNames {
+  /** Every element is `db/table` — the only shape the fetch path accepts. */
+  tableNames: string[];
+  /** Db-level entries the cached schema could not expand; dropped from `tableNames`. */
+  unresolved: string[];
+}
+
+/**
+ * Turn whatever the tree select emitted into table-level names.
+ *
+ * `TreeSelect` with `showCheckedStrategy: SHOW_PARENT` emits the **db** value
+ * (`'iam'`) as soon as all of its tables are checked — one click on the db row,
+ * or one click per table, both give `['iam']`. The rest of the app only knows
+ * `db/table` (the fetch path builds `<tableName>.data.json` from it), so the
+ * db-level form must be expanded at the point where it is written, not patched
+ * over by every consumer.
+ *
+ * A db-level entry is expanded from `dbs`, the cached copy of `dbcfg.json`. It
+ * is reported in `unresolved` — never turned into a guessed table name — when
+ * the cache does not know the db, or knows it with no tables. `dbs` is passed in
+ * rather than read from a context so this stays a pure function.
+ */
+export const expandDbTableNames = (
+  names: string[],
+  dbs: types.DatabaseMap,
+): ExpandedDbTableNames => {
+  const tableNames: string[] = [];
+  const unresolved: string[] = [];
+  const seen = new Set<string>();
+
+  const add = (tableName: string) => {
+    if (seen.has(tableName)) {
+      return;
+    }
+    seen.add(tableName);
+    tableNames.push(tableName);
+  };
+
+  names.forEach((name) => {
+    if (name.includes('/')) {
+      add(name);
+      return;
+    }
+
+    const tables = dbs[name]?.tables;
+    if (!tables || tables.length === 0) {
+      if (!unresolved.includes(name)) {
+        unresolved.push(name);
+      }
+      return;
+    }
+
+    tables.forEach((table) => add(`${name}/${table.name}`));
+  });
+
+  return { tableNames, unresolved };
 };
 
 export const errMsg = (msg: string, err?: Error) => {
