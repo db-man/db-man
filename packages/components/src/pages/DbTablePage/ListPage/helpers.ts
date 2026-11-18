@@ -189,7 +189,17 @@ export const getInitialSorterFromUrl = () => {
   }
 };
 
-export const updateUrl = (states: { [key: string]: string }) => {
+/**
+ * Merge `states` into the current query string.
+ *
+ * @param options.replace Use `replaceState` instead of `pushState`. For writes
+ * which are a re-render rather than a navigation (e.g. a new random seed), so
+ * they do not pile up pages in the Back history.
+ */
+export const updateUrl = (
+  states: { [key: string]: string },
+  options: { replace?: boolean } = {}
+) => {
   // @ts-ignore TODO
   const url = new URL(window.location);
   Object.keys(states).forEach((stateKey) => {
@@ -199,6 +209,10 @@ export const updateUrl = (states: { [key: string]: string }) => {
     }
     url.searchParams.set(stateKey, states[stateKey]);
   });
+  if (options.replace) {
+    window.history.replaceState({ ...states }, '', url);
+    return;
+  }
   window.history.pushState({ ...states }, '', url);
 };
 

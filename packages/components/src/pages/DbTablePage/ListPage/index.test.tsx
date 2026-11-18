@@ -119,6 +119,15 @@ const tableRows = () =>
 /** The "Name" column of the visible rows, i.e. the order they are shown in. */
 const visibleNames = () => tableRows().map((cells) => cells[1]);
 
+/** The primary key shown on each Random View card, in display order. */
+const randomCardKeys = () =>
+  Array.from(document.querySelectorAll('.dbm-random-list .ant-card')).map(
+    (card) => card.querySelector('.ant-card-body > div')?.textContent,
+  );
+
+/** The default page size, i.e. the number of cards `manyRows` fills a screen with. */
+const TEN_CARDS = 10;
+
 const activePage = () =>
   document.querySelector('.ant-pagination-item-active')?.textContent;
 
@@ -542,6 +551,14 @@ describe('ListPage', () => {
 
     expect(document.querySelector('.dbm-random-list')).not.toBeNull();
 
+    // The seed is written straight away — unlike `view=`, this write is not
+    // debounced, so it can be asserted before flushing anything
+    await waitFor(() =>
+      expect(
+        new URLSearchParams(window.location.search).get('seed'),
+      ).toBeTruthy(),
+    );
+
     fireEvent.mouseDown(screen.getByRole('combobox'));
     fireEvent.click(await screen.findByTitle('16'));
 
@@ -564,6 +581,154 @@ describe('ListPage', () => {
       'href',
       `/iam/users/update?userId=${encodeURIComponent(key)}`,
     );
+  });
+
+  it('renders the same cards for the same seed', async () => {
+    mockGetTableRows.mockResolvedValue({
+      content: manyRows.map(({ userId, name }) => row(userId, name)),
+    });
+    // Seeding the URL the way an existing shared link would, without going
+    // through the Segmented control (whose own `view=` write is debounced)
+    window.history.replaceState({}, '', '/?view=random_view&seed=fixed');
+
+    const { unmount } = renderListPage();
+    await waitFor(() =>
+      expect(randomCardKeys()).toHaveLength(TEN_CARDS),
+    );
+    const first = randomCardKeys();
+
+    unmount();
+
+    renderListPage();
+    await waitFor(() =>
+      expect(randomCardKeys()).toHaveLength(TEN_CARDS),
+    );
+    const second = randomCardKeys();
+
+    // Pinned permutation: 10 of the 12 rows, in an order that depends only on
+    // the seed
+    expect(first).toEqual([
+      'u6',
+      'u8',
+      'u4',
+      'u0',
+      'u2',
+      'u3',
+      'u7',
+      'u5',
+      'u9',
+      'u1',
+    ]);
+    expect(second).toEqual(first);
+  });
+
+  it('gives a different sample for a different seed', async () => {
+    mockGetTableRows.mockResolvedValue({
+      content: manyRows.map(({ userId, name }) => row(userId, name)),
+    });
+    window.history.replaceState({}, '', '/?view=random_view&seed=other');
+
+    renderListPage();
+    await waitFor(() =>
+      expect(randomCardKeys()).toHaveLength(TEN_CARDS),
+    );
+
+    expect(randomCardKeys()).toEqual([
+      'u7',
+      'u4',
+      'u11',
+      'u5',
+      'u3',
+      'u2',
+      'u8',
+      'u10',
+      'u9',
+      'u1',
+    ]);
+  });
+
+  it('never shows the same row twice', async () => {
+    mockGetTableRows.mockResolvedValue({
+      content: manyRows.map(({ userId, name }) => row(userId, name)),
+    });
+    window.history.replaceState({}, '', '/?view=random_view&seed=fixed');
+
+    renderListPage();
+    await waitFor(() =>
+      expect(randomCardKeys()).toHaveLength(TEN_CARDS),
+    );
+
+    expect(new Set(randomCardKeys()).size).toBe(TEN_CARDS);
+  });
+
+  it('gives another sample on `r` without leaving the random view', async () => {
+    mockGetTableRows.mockResolvedValue({
+      content: manyRows.map(({ userId, name }) => row(userId, name)),
+    });
+    window.history.replaceState({}, '', '/?view=random_view&seed=fixed');
+
+    renderListPage();
+    await waitFor(() =>
+      expect(randomCardKeys()).toHaveLength(TEN_CARDS),
+    );
+    const before = randomCardKeys();
+
+    pressKey('r');
+
+    // `r` writes a new seed and the URL straight away, so this is not debounced
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('seed')).toBeTruthy(),
+    );
+    const seedAfter = new URLSearchParams(window.location.search).get('seed');
+    expect(seedAfter).not.toBe('fixed');
+    expect(new URLSearchParams(window.location.search).get('view')).toBe(
+      'random_view',
+    );
+    await waitFor(() => expect(randomCardKeys()).not.toEqual(before));
+  });
+
+  it('does not reshuffle on `r` typed into a filter input', async () => {
+    mockGetTableRows.mockResolvedValue({
+      content: manyRows.map(({ userId, name }) => row(userId, name)),
+    });
+    window.history.replaceState({}, '', '/?view=random_view&seed=fixed');
+
+    renderListPage();
+    await waitFor(() =>
+      expect(randomCardKeys()).toHaveLength(TEN_CARDS),
+    );
+    const before = randomCardKeys();
+
+    // An `r` meant for the filter box must not reach the sample
+    screen.getAllByRole('textbox')[0].focus();
+    pressKey('r');
+
+    expect(new URLSearchParams(window.location.search).get('seed')).toBe(
+      'fixed',
+    );
+    expect(randomCardKeys()).toEqual(before);
+  });
+
+  it('keeps the sample when a re-render changes none of its inputs', async () => {
+    mockGetTableRows.mockResolvedValue({
+      content: manyRows.map(({ userId, name }) => row(userId, name)),
+    });
+    window.history.replaceState({}, '', '/?view=random_view&seed=fixed&page=2');
+
+    renderListPage();
+    await waitFor(() =>
+      expect(randomCardKeys()).toHaveLength(TEN_CARDS),
+    );
+    const before = randomCardKeys();
+
+    // A real state change (page 2 → 1). Re-setting the same value would make
+    // React bail out without re-rendering, and the test would pass vacuously
+    pressKey('ArrowLeft');
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get('page')).toBe('1'),
+    );
+
+    expect(randomCardKeys()).toEqual(before);
   });
 
   it('paginates with the table pager', async () => {

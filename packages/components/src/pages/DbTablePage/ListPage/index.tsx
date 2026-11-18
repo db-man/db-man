@@ -1,7 +1,9 @@
 import React, {
   ChangeEvent,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -31,6 +33,7 @@ import * as constants from '../../../constants';
 import RefTableLinks from '../../../components/RefTableLinks';
 import ImageCardTable, { CardTablePagination } from './ImageCardTable';
 import RandomList from '../../../components/RandomList';
+import { newSeed } from '../../../components/random';
 import {
   findDuplicates,
   getFilteredData,
@@ -68,7 +71,8 @@ const defaultTableSorter = {
  * - pageSize: number
  * - filter: string
  * - sorter: string
- * - view: string (table_view or image_view)
+ * - view: string (table_view or image_view or random_view)
+ * - seed: string (opaque, names the random view's sample)
  */
 const ListPage = (props: ListPageProps) => {
   const { columns, tableName, primaryKey, dbName, githubDbV2 } =
@@ -100,6 +104,11 @@ const ListPage = (props: ListPageProps) => {
   const [view, setView] = useState(() => {
     return new URL(window.location.href).searchParams.get('view') || TableView;
   });
+  // Opaque: never parsed, any non-empty string is a valid seed. An absent value
+  // means "not seeded yet", completed by the effect below.
+  const [seed, setSeed] = useState(() => {
+    return new URL(window.location.href).searchParams.get('seed') || '';
+  });
 
   const controllerRef = useRef(new AbortController());
 
@@ -125,6 +134,40 @@ const ListPage = (props: ListPageProps) => {
     sorter,
     rows,
   );
+
+  // The sample pool: filtered but NOT sorted, so Random View does not follow the
+  // table's sorter. Memoised only to save a filter pass — `getFilteredData`
+  // returns a new array on every render as soon as a filter value is set, which
+  // would otherwise make RandomList recompute too. The screen does not depend on
+  // it: sampling is a pure function of (pool, pageSize, seed), so a missed memo
+  // recomputes the same cards. Rests on `columns` keeping its identity across
+  // this component's re-renders — true today (the provider lives in DbTablePage
+  // and `getColumns` returns `currentTable.columns` by reference), nothing
+  // enforces it, and losing it would cost work rather than change the output.
+  const randomPool = useMemo(
+    () => (rows ? getFilteredData(columns, filter, rows) : []),
+    [columns, filter, rows],
+  );
+
+  const reshuffle = useCallback(() => {
+    const next = newSeed();
+    setSeed(next);
+    // A shuffle is a re-render, not a navigation: `replaceState` keeps five
+    // shuffles from leaving five pages between the user and wherever they came
+    // from. `page` / `pageSize` / `filter` keep using the debounced `pushState`.
+    updateUrl({ seed: next }, { replace: true });
+  }, []);
+
+  // A random-view URL may arrive without a seed: an older shared link, or the
+  // first switch into this view. Complete it once, without a history entry —
+  // `pushState` here would put a duplicate page in history on every open, and
+  // Back would return to the same screen minus the seed.
+  useEffect(() => {
+    if (view !== RandomView || seed) return;
+    const next = newSeed();
+    setSeed(next);
+    updateUrl({ seed: next }, { replace: true });
+  }, [view, seed]);
 
   const handleKeyDown = (e: KeyboardEvent) => {
     // Check if the focus is on an input element
@@ -439,8 +482,10 @@ const ListPage = (props: ListPageProps) => {
       case RandomView:
         return (
           <RandomList
-            rows={getFilteredData(columns, filter, rows)}
+            rows={randomPool}
             pageSize={pageSize}
+            seed={seed}
+            onShuffle={reshuffle}
             onChange={handleRandomListChange}
           />
         );

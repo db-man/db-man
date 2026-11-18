@@ -343,6 +343,20 @@ describe('updateUrl', () => {
       '{"name":"foo"}'
     );
   });
+
+  it('takes the replaceState branch when asked to', () => {
+    const replaceSpy = jest.spyOn(window.history, 'replaceState');
+    const pushSpy = jest.spyOn(window.history, 'pushState');
+
+    updateUrl({ seed: 'abc' }, { replace: true });
+
+    expect(new URLSearchParams(window.location.search).get('seed')).toBe('abc');
+    expect(replaceSpy).toHaveBeenCalled();
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    replaceSpy.mockRestore();
+    pushSpy.mockRestore();
+  });
 });
 
 describe('getInitialFilter', () => {
