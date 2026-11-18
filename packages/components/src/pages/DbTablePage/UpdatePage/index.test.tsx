@@ -245,6 +245,31 @@ describe('UpdatePage', () => {
     });
   });
 
+  it('opens the record whose primary key contains an ampersand', async () => {
+    const key = 'a&b';
+    const { githubDbV2 } = renderPage({
+      url: `/iam/users/update?userId=${encodeURIComponent(key)}`,
+      githubDbV2: makeGithubDbV2({
+        getTableRows: jest.fn().mockResolvedValue({
+          content: [{ userId: key, name: 'Alice' }],
+          sha: 'table-sha',
+        }),
+      }),
+    });
+    await waitFor(() => {
+      expect(githubDbV2.getTableRows).toHaveBeenCalled();
+    });
+
+    // Nothing on this page encodes or decodes by hand: `getUrlParams` reads the
+    // query with `URLSearchParams`, which turns `%26` back into `&`. If the key
+    // were left raw in the URL this would be `a`, and the form below would not
+    // render at all.
+    await waitFor(() => {
+      expect(fieldInput(0)).toHaveValue(key);
+    });
+    expect(fieldInput(1)).toHaveValue('Alice');
+  });
+
   it('finds and updates a record whose primary key is a number in the data file', async () => {
     const { githubDbV2 } = renderPage({
       url: '/iam/users/update?userId=1',

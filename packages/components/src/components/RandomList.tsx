@@ -10,6 +10,7 @@ import { COL_UI_LISTPAGE_RANDOMVIEW } from '../constants';
 import PageContext from '../contexts/page';
 import * as ddRender from '../ddRender/ddRender';
 import { RowType } from '../types/Data';
+import { buildUpdateUrl } from '../utils';
 
 const listGrid = {
   gutter: 16,
@@ -70,10 +71,7 @@ export default function RandomList({
           <div>{item[primaryKey]}</div>
           <div>{fn(item[primaryKey], item, 0)}</div>
           <Link
-            to={{
-              pathname: `/${dbName}/${tableName}/update`,
-              search: `?${primaryKey}=${item[primaryKey]}`,
-            }}
+            to={buildUpdateUrl(dbName, tableName, primaryKey, item[primaryKey])}
           >
             Update
           </Link>

@@ -464,6 +464,34 @@ describe('ListPage', () => {
     expect(window.location.search).toContain('page=2');
   });
 
+  it('encodes the primary key in the image view update link', async () => {
+    const key = 'a&b';
+    const imageColumns: DbColumn[] = [
+      { id: 'userId', name: 'User ID', type: STRING, primary: true },
+      {
+        id: 'photos',
+        name: 'Photos',
+        type: STRING_ARRAY,
+        'ui:listPage:isImageViewKey': true,
+      },
+    ];
+    mockGetTableRows.mockResolvedValue({
+      content: [{ userId: key, photos: ['https://img.example.com/a.jpg'] }],
+    });
+
+    renderListPage({ cols: imageColumns });
+    await screen.findByText(key);
+
+    switchView('Image View');
+
+    // Without encoding, this href reads back as `userId=a` and the update page
+    // opens no row at all.
+    expect(await screen.findByRole('link', { name: 'Update' })).toHaveAttribute(
+      'href',
+      `/iam/users/update?userId=${encodeURIComponent(key)}`,
+    );
+  });
+
   it('warns when the image view has no key column', async () => {
     mockGetTableRows.mockResolvedValue({ content: [row('1', 'David')] });
 
@@ -519,6 +547,23 @@ describe('ListPage', () => {
 
     await flushDebouncedUrl();
     expect(window.location.search).toContain('pageSize=16');
+  });
+
+  it('encodes the primary key in the random view update link', async () => {
+    const key = 'a&b';
+    mockGetTableRows.mockResolvedValue({ content: [row(key, 'David')] });
+
+    renderListPage();
+    await screen.findByText('David');
+
+    switchView('Random View');
+
+    // One row, so there is exactly one `Update` link to look at. Without
+    // encoding it would be `/iam/users/update?userId=a&b`, i.e. `userId=a`.
+    expect(await screen.findByRole('link', { name: 'Update' })).toHaveAttribute(
+      'href',
+      `/iam/users/update?userId=${encodeURIComponent(key)}`,
+    );
   });
 
   it('paginates with the table pager', async () => {

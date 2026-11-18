@@ -10,6 +10,7 @@ import { useAppContext } from '../contexts/AppContext';
 import { FieldValueWarning } from './FormValidations';
 import { checkFieldValue, validatePrimaryKey } from './EditorBody/helpers';
 import { RowType } from '../types/Data';
+import { buildUpdateUrl } from '../utils';
 
 type OnChangeType = (
   value: string,
@@ -40,7 +41,12 @@ export default function StringFormField(props: StringFormFieldProps) {
       <div>
         Found duplicated item in db{' '}
         <a
-          href={`/${pageCtx.dbName}/${pageCtx.tableName}/update?${pageCtx.primaryKey}=${value}`}
+          href={buildUpdateUrl(
+            pageCtx.dbName,
+            pageCtx.tableName,
+            pageCtx.primaryKey,
+            value,
+          )}
         >
           {value}
         </a>

@@ -32,6 +32,28 @@ export const getUrlParams = () => {
 };
 
 /**
+ * The URL of the update page for one row.
+ *
+ * The primary key is percent-encoded because it is arbitrary data, not a URL.
+ * Concatenated raw, `a&b` ends the query value early (and `b` becomes a
+ * parameter of its own), `a+b` comes back as `a b`, and `a#b` moves the rest of
+ * the key into the fragment — all three then fail to match a row. The read side
+ * is `getUrlParams()` above, which decodes them again.
+ *
+ * `String(value)` because a `NUMBER` primary key is the number `1` in the data
+ * file and the string `'1'` in a form field or a URL.
+ */
+export const buildUpdateUrl = (
+  dbName: string,
+  tableName: string,
+  primaryKey: string,
+  value: types.PrimaryKeyVal,
+) =>
+  `/${dbName}/${tableName}/update?${primaryKey}=${encodeURIComponent(
+    String(value),
+  )}`;
+
+/**
  * The tables the Query page and the View page load, as persisted across reloads.
  *
  * The value is **always** table-level (`iam/users`), never db-level (`iam`), even

@@ -1,6 +1,7 @@
 import type { types } from '@db-man/github';
 
 import {
+  buildUpdateUrl,
   expandDbTableNames,
   getUrlParams,
   isSamePrimaryKey,
@@ -78,6 +79,60 @@ describe('getUrlParams', () => {
     window.history.replaceState({}, '', `/iam/users/update?userId=1&name=${encodeURIComponent('张 三')}`);
 
     expect(getUrlParams()).toEqual({ userId: '1', name: '张 三' });
+  });
+});
+
+describe('buildUpdateUrl', () => {
+  const key = 'userId';
+
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('encodes the characters that would otherwise break the query', () => {
+    // Each of these is a real failure mode, measured against URLSearchParams:
+    // `&` ends the value, `+` reads back as a space, `#` moves the rest of the
+    // key into the fragment, and `%` starts an escape sequence.
+    expect(buildUpdateUrl('iam', 'users', key, 'a&b')).toBe(
+      '/iam/users/update?userId=a%26b',
+    );
+    expect(buildUpdateUrl('iam', 'users', key, 'a+b')).toBe(
+      '/iam/users/update?userId=a%2Bb',
+    );
+    expect(buildUpdateUrl('iam', 'users', key, 'a#b')).toBe(
+      '/iam/users/update?userId=a%23b',
+    );
+    expect(buildUpdateUrl('iam', 'users', key, '100%')).toBe(
+      '/iam/users/update?userId=100%25',
+    );
+  });
+
+  it('round-trips every awkward key through the real URL', () => {
+    const values = ['a&b', 'a+b', 'a#b', '100%', '张 三', 'a b', 'u1'];
+
+    values.forEach((value) => {
+      window.history.replaceState(
+        {},
+        '',
+        buildUpdateUrl('iam', 'users', key, value),
+      );
+
+      expect(getUrlParams()).toEqual({ [key]: value });
+    });
+  });
+
+  it('writes a numeric primary key as its string form', () => {
+    // A NUMBER column holds the JSON number 1 in the data file; the URL can
+    // only carry '1', which is what `isSamePrimaryKey` compares as a string.
+    window.history.replaceState({}, '', buildUpdateUrl('iam', 'users', key, 1));
+
+    expect(getUrlParams()).toEqual({ [key]: '1' });
+  });
+
+  it('leaves the path and the key name alone', () => {
+    expect(buildUpdateUrl('iam', 'users', key, 'u1')).toBe(
+      '/iam/users/update?userId=u1',
+    );
   });
 });
 

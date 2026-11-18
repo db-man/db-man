@@ -98,13 +98,21 @@ describe('StringFormField', () => {
       .spyOn(message, 'warning')
       .mockImplementation(() => undefined as any);
     const onChange = jest.fn();
-    renderField({ rows: [{ name: 'taken' }] as RowType[], onChange });
+    renderField({ rows: [{ name: 'a&b' }] as RowType[], onChange });
     fireEvent.change(screen.getByRole('textbox'), {
-      target: { value: 'taken' },
+      target: { value: 'a&b' },
     });
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls[0][0]).toEqual(
       expect.objectContaining({ type: 'div' }),
+    );
+
+    // The link is meant to open the row that already holds this key, so the key
+    // has to be encoded: `?name=a&b` would read back as `name=a`.
+    render(warnSpy.mock.calls[0][0] as React.ReactElement);
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/iam/users/update?name=a%26b',
     );
   });
 

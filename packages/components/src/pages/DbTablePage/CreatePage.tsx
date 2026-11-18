@@ -205,7 +205,7 @@ const CreatePage = () => {
     message.warning(
       <div>
         Found duplicated item in db{' '}
-        <a href={`/${dbName}/${tableName}/update?${primaryKey}=${value}`}>
+        <a href={utils.buildUpdateUrl(dbName, tableName, primaryKey, value)}>
           {value}
         </a>
       </div>,

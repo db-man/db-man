@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 
 import PageContext from '../../../contexts/page';
 import { ImageLink } from '../../../components/Links';
+import { buildUpdateUrl } from '../../../utils';
 
 const gridStyle: React.CSSProperties = {
   width: '25%',
@@ -97,10 +98,12 @@ const ImageCardTable = ({
               <Card.Grid key={index} style={gridStyle}>
                 {el}
                 <Link
-                  to={{
-                    pathname: `/${dbName}/${tableName}/update`,
-                    search: `?${primaryKey}=${item[primaryKey]}`,
-                  }}
+                  to={buildUpdateUrl(
+                    dbName,
+                    tableName,
+                    primaryKey,
+                    item[primaryKey],
+                  )}
                 >
                   Update
                 </Link>
