@@ -2,9 +2,11 @@
 
 - Date: 2026-11-19
 - Scope: `packages/components` only. **No change to `packages/github`**, so `./rebuild_github.sh` is not needed.
-- Status: **implemented in the working tree, not committed** (2026-11-19). All four call sites use
+- Status: **implemented and committed in `fc3f148`** (2026-11-19). All four call sites use
   `utils.buildUpdateUrl`; §5.1 and §5.2 pass (`117` tests across the 9 matching suites, `tsc` clean,
-  grep 4 → 0). §5.3 (the manual click) is still outstanding
+  grep 4 → 0). §5.3 (the manual click) is still outstanding. *(This line said "not committed" until
+  2026-11-19: the plan went in with the code, so the back-fill had no commit of its own to ride —
+  see the `AGENTS.md` rule against putting a plan in a code commit.)*
 - Approval: given 2026-11-19
 - Baseline: `0aa2a39`. The working tree is **not** clean and this matters (see §6.1):
   `RandomList.tsx`, `ListPage/index.tsx`, `ListPage/index.test.tsx`, `ListPage/helpers.ts`,

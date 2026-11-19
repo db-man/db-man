@@ -2,7 +2,7 @@
 
 - Date: 2026-11-17
 - Scope: `packages/components` only. **No change to `packages/github`**, so `./rebuild_github.sh` is **not** needed
-- Status: **Stages 1 / 2 / 3 all done** (2026-11-17, not committed). Measured: 47 suites / 363 cases green;
+- Status: **Stages 1 / 2 / 3 all done, committed in `141be4b`** (2026-11-17). Measured: 47 suites / 363 cases green;
   `tsc --noEmit --declaration false --declarationMap false --emitDeclarationOnly false` exit 0;
   `eslint src/components/CommitConfirm` exit 0. Deviations and the file list are in §11
 - Approval: approved 2026-11-17

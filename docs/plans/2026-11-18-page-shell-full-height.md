@@ -2,7 +2,8 @@
 
 - Date: 2026-11-18
 - Scope: `packages/components` only. **No change to `packages/github`**, so `./rebuild_github.sh` is not needed
-- Status: **Stage 1 done — §3 both files landed, §4.1 green. §5 manual check still outstanding, nothing committed**
+- Status: **Stage 1 done in `25f1b01` — §3 both files landed, §4.1 green (2 suites / 13 tests). §5 manual check still
+  outstanding**
 - Approval: approved 2026-11-18 (go-ahead given at 23:55, including D2's `theme='light'` for the sider)
 - Reported: 23:47 on 2026-11-18 — screenshot of `localhost:3000/iam`, red box drawn over the area under the sidebar:
   "红色框中，为什么左侧菜单没有延伸到这里，而是黑色的"
@@ -320,5 +321,6 @@ The cause was not roles: cases 2 and 3 had lost their `renderShell()` call when 
 `screen.queryAllByRole('complementary').length` 1, `body.contains(container)` true. **Lesson: an empty `<body />` in a
 role-query failure means the render never happened — check the `render` call before suspecting the query.**
 
-**Not done here**: the §5 manual check (needs a browser — `npm start` with the dark theme on) and any commit. Both are
-the user's call; §6 forbids committing without a fresh go-ahead.
+**Not done here**: the §5 manual check (needs a browser — `npm start` with the dark theme on). Landed as `25f1b01`,
+staged as three files only: `PageLayout.tsx`, `PageLayout.test.tsx`, this plan. The other ~20 modified files in the tree
+at that moment belong to concurrent tasks and were neither staged nor touched.

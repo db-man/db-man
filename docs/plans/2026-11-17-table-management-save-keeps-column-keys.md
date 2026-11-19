@@ -2,7 +2,7 @@
 
 - Date: 2026-11-17
 - Scope: `packages/components` only. **No change to `packages/github`**, so `./rebuild_github.sh` is **not** needed
-- Status: **implemented on 2026-11-17, not committed.** Deviations and the measured result are in §9
+- Status: **implemented and committed in `371f6b3`** (2026-11-17). Deviations and the measured result are in §9
 - Approval: approved 2026-11-17
 - Related: `docs/plans/2026-11-17-table-management-save-drops-column-keys.md` (the bug record: reproduction,
   evidence chain, live impact). That file is another plan's; this one points at it, it is not edited here
@@ -295,7 +295,7 @@ a fork, `id`-rename behaviour, duplicate `id`s.
 filter anything and ran the whole package; and the commit-confirm gate landed mid-plan, which retires §6.2 and
 adds one test to fix.
 
-## 9. Implementation record (2026-11-17, not committed)
+## 9. Implementation record (2026-11-17, committed in `371f6b3`)
 
 Files, exactly as planned except where noted:
 

@@ -178,6 +178,20 @@ upgrade workflow.
   `YYYY-MM-DD-` prefix meaningless. Precedents: `2026-10-09-github-api-surface-gaps.md` §2.1 (old
   comparison kept as §2.1.2) and §2.3 (live, amended in place, old text kept);
   `2026-10-09-primary-key-val-type.md` (finished — status block only, body untouched).
+- **A plan enters the repo in its own commit, after the work it records.** Never put
+  `docs/plans/*.md` in a commit that touches code. The `- Status:` back-fill quotes that commit's hash,
+  so it can only be written once the commit exists; a plan swept into the code commit has no later
+  commit left to ride, and the result is either a stray modified plan that no other session is allowed
+  to touch, or a tracked plan sitting in `main` claiming "uncommitted" long after it shipped. Order:
+  land the code → back-fill `- Status:` → commit the plan alone (`docs: ...`), and ask for that commit
+  separately — one "commit" from the owner covers the code only. A plan committed before it is
+  implemented is the exception (it buys little: another agent reads the working tree anyway); its
+  back-fill then costs its own `docs:` commit, so say so when proposing it.
+  Precedent for the shape that works — plan first lands already back-filled: `94592a4`, `c7247de`,
+  `ff4a637`, `f09e9d5`, `0aa2a39`. The six that broke it: `25f1b01`, `261b7ba`, `8898a71`, `fc3f148`
+  (plan swept into the code commit — two left a dirty plan behind, two left a shipped plan still
+  reading "uncommitted") and `2d58862`, `814fc41` (plan committed before its work landed — the
+  back-fill was never made, so `371f6b3` and `141be4b` shipped work their plans still call unfinished).
 - Plans are written in English, for a downstream executor, and must be self-contained: exact
   commands, paths, mock shapes, and acceptance criteria.
 - Multiple agents may work in this tree at the same time. Stage and commit only the files you

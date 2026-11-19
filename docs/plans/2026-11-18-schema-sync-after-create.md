@@ -3,8 +3,8 @@
 - Date: 2026-11-18
 - Scope: `packages/github` **and** `packages/components`. The `packages/github` edit is a built
   artifact — `./rebuild_github.sh` is required before the dev server can see it
-- Status: **stage 1, 2, 3 and the `CreateDb` half of 4/5 implemented and green, uncommitted (see §9).
-  The `CreateTableForm` half is parked on D7 and its page is untouched**
+- Status: **stage 1, 2, 3 and the `CreateDb` half of 4/5 implemented and green, committed in
+  `261b7ba` (see §9). The `CreateTableForm` half is parked on D7 and its page is untouched**
 - Approval: approved 2026-11-19 (owner: "开始") — for the stages listed above only. **D7 is still open**
 - Related: `docs/plans/2026-11-18-create-entry-placement.md` (the IA half of the same discussion: where
   the two Create entries live). That plan owns `LeftSideMenu.tsx`, `PageHeaderContent.tsx`,
@@ -661,9 +661,15 @@ zero-column table renders sanely is unchecked (§D7 option B).
 `tsconfig` `include`, CRA's `resetMocks: true`, `rebuild_github.sh`'s three steps, and the octokit
 injection path (`core/dist-node:79` → `request/dist-web:27,29-30` → `RequestRequestOptions.fetch`).
 
-## 9. Implementation record (2026-11-19, uncommitted)
+## 9. Implementation record (2026-11-19, committed in `261b7ba`)
 
-Approved by the owner ("开始"). Staged but **not committed** — no commit hash to back-fill yet.
+Approved by the owner ("开始"). Landed as **`261b7ba`** (26 files: the code, `AGENTS.md`'s two Gotchas
+and this plan in one commit).
+
+> **2026-11-19 corrected:** this record said "staged but not committed" until that afternoon, because
+> the plan was swept into the code commit — the back-fill had no commit of its own to ride, so the
+> `- Status:` line kept describing a state that had already ended. `AGENTS.md` now forbids putting a
+> plan in a code commit for exactly this reason.
 
 ### Landed
 

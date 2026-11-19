@@ -2,8 +2,8 @@
 
 - Date: 2026-11-19
 - Scope: `packages/components` only. **No change to `packages/github`**, so `./rebuild_github.sh` is not needed.
-- Status: implemented 2026-11-19 — every §3 landing point is done, uncommitted. Whole package green:
-  57 suites / 480 tests, including `random` 9 and `ListPage` 3 suites / 74. `tsc` (the §4.1 form) and the
+- Status: implemented 2026-11-19 — every §3 landing point is done, in `8898a71`. Whole package green:
+  57 suites / 488 tests, including `random` 9 and `ListPage` 3 suites / 77. `tsc` (the §4.1 form) and the
   §4.1 `eslint` command are clean; the 4 `react-hooks/exhaustive-deps` warnings in `index.tsx` are
   pre-existing. The three sampling cases were confirmed **red** against the old with-replacement draw
   before the change, and green after.
