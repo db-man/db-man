@@ -35,7 +35,6 @@ jobs:
 
       - name: Run tests
         env:
-          DBM_GH_TOKEN: ${{ secrets.DBM_GH_TOKEN }}
           TZ: Asia/Shanghai
         run: |
           npm test
@@ -46,7 +45,6 @@ jobs:
       # threshold is silently ignored.
       - name: Run tests with coverage (@db-man/components)
         env:
-          DBM_GH_TOKEN: ${{ secrets.DBM_GH_TOKEN }}
           TZ: Asia/Shanghai
         run: |
           npm run test:coverage -w packages/components
