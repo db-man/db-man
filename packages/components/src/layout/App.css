@@ -28,13 +28,119 @@
   width: 150px;
 }
 
-.dbm-table-filter {
-  margin-bottom: 10px;
+/* The one band above the rows: crumb, table name, action tabs, view switch.
+   `margin-top: -10px` cancels `.dbm-page`'s top padding so the band sits flush
+   under the top nav — 44px to the table header, not 54. */
+.dbm-table-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  min-height: 44px;
+  margin: -10px 0 4px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.dbm-crumb {
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0.65;
+}
+
+.dbm-crumb a {
+  color: inherit;
+}
+
+.dbm-crumb-sep {
+  margin: 0 4px;
+}
+
+.dbm-table-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.dbm-tabs {
+  display: flex;
+  align-self: stretch;
+}
+
+.dbm-tab {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  color: inherit;
+  border-bottom: 2px solid transparent;
+}
+
+.dbm-tab:hover {
+  color: inherit;
+  opacity: 1;
+}
+
+.dbm-tab-active {
+  font-weight: 600;
+  border-bottom-color: var(--ant-color-primary, #1677ff);
+}
+
+.dbm-view-switch {
+  margin-left: auto;
+  padding: 4px 0;
+}
+
+/* A column title: the name and its funnel, on one line. */
+.dbm-th {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The funnel in a column header. A real button so it takes keyboard focus; the
+   column header around it is the sorter's click target, hence the border reset. */
+.dbm-funnel {
+  margin-left: 4px;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  opacity: 0.35;
+}
+
+.dbm-funnel:hover {
+  opacity: 0.85;
+}
+
+.dbm-funnel-active {
+  opacity: 1;
+  color: var(--ant-color-primary, #1677ff);
+}
+
+/* Only rendered when at least one filter is set, so it costs no height by
+   default. */
+.dbm-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin-bottom: 8px;
 }
 
 /* db landing page: the create-table action sits above the table list */
 .dbm-create-table-action {
   margin-bottom: 10px;
+}
+
+/* Create Table in the sidebar: a schema action, so it sits last and reads as
+   secondary rather than as the top of the list. */
+.dbm-create-table-item {
+  margin-top: 4px;
+  opacity: 0.8;
 }
 
 /* home: the catalogue of what can be read. The 720px cap keeps a 3-row list

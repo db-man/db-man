@@ -12,17 +12,15 @@ import { Link } from 'react-router-dom';
 import {
   Table,
   Input,
-  Row,
-  Col,
   Spin,
   Popover,
   Alert,
   message,
-  Segmented,
-  Typography,
+  Tag,
+  Button,
 } from 'antd';
 import type { TableProps, ColumnType as AntdColumnType } from 'antd/es/table';
-import { RightSquareFilled } from '@ant-design/icons';
+import { FilterOutlined, RightSquareFilled } from '@ant-design/icons';
 // @ts-ignore TODO: fix types for lodash
 import debounce from 'lodash.debounce';
 
@@ -34,19 +32,18 @@ import RefTableLinks from '../../../components/RefTableLinks';
 import ImageCardTable, { CardTablePagination } from './ImageCardTable';
 import RandomList from '../../../components/RandomList';
 import { newSeed } from '../../../components/random';
+import { IMAGE_VIEW, RANDOM_VIEW, TABLE_VIEW } from '../tableActions';
 import {
   findDuplicates,
   getFilteredData,
   getFilteredSortedData,
+  getFilterColumns,
   getInitialFilter,
   updateUrl,
   getColumnSortOrder,
   getInitialSorterFromUrl,
   filterCols,
 } from './helpers';
-
-// Use `Typography` so can apply dark theme to text
-const { Text } = Typography;
 
 interface ListPageProps {
   tableName: string;
@@ -55,10 +52,6 @@ interface ListPageProps {
 const defaultPage = 1;
 const defaultPageSize = 10;
 const debouncedUpdateUrl = debounce(updateUrl, 500);
-
-const TableView = 'table_view';
-const ImageView = 'image_view';
-const RandomView = 'random_view';
 
 const defaultTableSorter = {
   columnKey: 'createdAt', // e.g. "url"
@@ -75,7 +68,7 @@ const defaultTableSorter = {
  * - seed: string (opaque, names the random view's sample)
  */
 const ListPage = (props: ListPageProps) => {
-  const { columns, tableName, primaryKey, dbName, githubDbV2 } =
+  const { columns, tableName, primaryKey, dbName, githubDbV2, view } =
     useContext<PageContextType>(PageContext);
 
   /**
@@ -101,19 +94,28 @@ const ListPage = (props: ListPageProps) => {
       defaultPageSize
     );
   });
-  const [view, setView] = useState(() => {
-    return new URL(window.location.href).searchParams.get('view') || TableView;
-  });
   // Opaque: never parsed, any non-empty string is a valid seed. An absent value
   // means "not seeded yet", completed by the effect below.
   const [seed, setSeed] = useState(() => {
     return new URL(window.location.href).searchParams.get('seed') || '';
   });
 
+  // Every column that carries a funnel: the schema's filterable ones plus
+  // createdAt / updatedAt. One list drives the headers, the seeded filter object
+  // and the filtering itself (see `getFilterColumns`).
+  const filterColumns = useMemo(() => getFilterColumns(columns), [columns]);
+  const filterableIds = useMemo(
+    () => new Set(filterColumns.map(({ id }) => id)),
+    [filterColumns],
+  );
+
   const controllerRef = useRef(new AbortController());
 
   useEffect(() => {
     getData(tableName);
+    // Seed only the schema's filterable columns: the two common ones get a key
+    // the first time they are typed into, which keeps `?filter=` free of empty
+    // pairs nobody set.
     setFilter(getInitialFilter(filterCols(columns)));
     const sorterFromUrl = getInitialSorterFromUrl();
     if (sorterFromUrl) {
@@ -163,7 +165,7 @@ const ListPage = (props: ListPageProps) => {
   // `pushState` here would put a duplicate page in history on every open, and
   // Back would return to the same screen minus the seed.
   useEffect(() => {
-    if (view !== RandomView || seed) return;
+    if (view !== RANDOM_VIEW || seed) return;
     const next = newSeed();
     setSeed(next);
     updateUrl({ seed: next }, { replace: true });
@@ -212,17 +214,32 @@ const ListPage = (props: ListPageProps) => {
     getData(props.tableName);
   }, [props.tableName]);
 
+  const setFilterValue = (columnId: string, value: string) => {
+    setFilter((prevFilter) => {
+      const newFilter = {
+        ...prevFilter,
+        [columnId]: value,
+      };
+      debouncedUpdateUrl({ filter: newFilter });
+      return newFilter;
+    });
+  };
+
   const handleFilterChange =
     (key: string) => (event: ChangeEvent<HTMLInputElement>) => {
-      setFilter((prevFilter) => {
-        const newFilter = {
-          ...prevFilter,
-          [key]: event.target.value,
-        };
-        debouncedUpdateUrl({ filter: newFilter });
-        return newFilter;
-      });
+      setFilterValue(key, event.target.value);
     };
+
+  const clearAllFilters = () => {
+    setFilter((prevFilter) => {
+      const newFilter = { ...prevFilter };
+      Object.keys(newFilter).forEach((columnId) => {
+        newFilter[columnId] = '';
+      });
+      debouncedUpdateUrl({ filter: newFilter });
+      return newFilter;
+    });
+  };
 
   const handleTableChange: TableProps<RowType>['onChange'] = (
     pagination,
@@ -332,6 +349,59 @@ const ListPage = (props: ListPageProps) => {
     </div>
   );
 
+  /**
+   * A column header owns its own filter: the funnel opens a one-input popover,
+   * and the input writes the same `?filter=` the always-visible row used to
+   * write. Columns that are not filterable get the plain name.
+   *
+   * The funnel is a real `<button>`, and the click is stopped there: the whole
+   * `<th>` is the sorter's click target, so without this, opening a filter would
+   * also re-sort the table.
+   */
+  const renderColumnTitle = (columnId: string, label: string) => {
+    if (!filterableIds.has(columnId)) {
+      return label;
+    }
+    const value = filter[columnId];
+    return (
+      <span className="dbm-th">
+        <span>{label}</span>
+        <Popover
+          trigger="click"
+          placement="bottomLeft"
+          content={
+            <div
+              role="presentation"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <Input
+                size="small"
+                allowClear
+                // eslint-disable-next-line jsx-a11y/no-autofocus
+                autoFocus
+                placeholder={`Filter ${label}`}
+                // `|| ''`: a column that was never typed into has no key in
+                // `filter`, and `value={undefined}` would make the input
+                // uncontrolled and then controlled on the first keystroke
+                value={value || ''}
+                onChange={handleFilterChange(columnId)}
+              />
+            </div>
+          }
+        >
+          <button
+            type="button"
+            className={value ? 'dbm-funnel dbm-funnel-active' : 'dbm-funnel'}
+            aria-label={`Filter ${label}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <FilterOutlined />
+          </button>
+        </Popover>
+      </span>
+    );
+  };
+
   const getTableColumns = () => {
     const cols = columns
       .filter((column) => column[constants.TYPE_LIST_PAGE] !== 'HIDE')
@@ -339,7 +409,7 @@ const ListPage = (props: ListPageProps) => {
         // Table component of antd
         const antdCol: AntdColumnType<RowType> = {
           key: column.id,
-          title: column.name,
+          title: renderColumnTitle(column.id, column.name),
           dataIndex: column.id,
           // Order of sorted values: 'ascend', 'descend', false
           sortOrder: getColumnSortOrder(column.id, sorter),
@@ -385,14 +455,14 @@ const ListPage = (props: ListPageProps) => {
     // common columns
     cols.push({
       key: 'createdAt',
-      title: 'createdAt',
+      title: renderColumnTitle('createdAt', 'createdAt'),
       dataIndex: 'createdAt',
       sortOrder: getColumnSortOrder('createdAt', sorter),
       sorter: true,
     });
     cols.push({
       key: 'updatedAt',
-      title: 'updatedAt',
+      title: renderColumnTitle('updatedAt', 'updatedAt'),
       dataIndex: 'updatedAt',
       sortOrder: getColumnSortOrder('updatedAt', sorter),
       sorter: true,
@@ -463,9 +533,9 @@ const ListPage = (props: ListPageProps) => {
     if (!rows) return null;
 
     switch (view) {
-      case TableView:
+      case TABLE_VIEW:
         return renderTable();
-      case ImageView:
+      case IMAGE_VIEW:
         return (
           <ImageCardTable
             imgKey={
@@ -479,7 +549,7 @@ const ListPage = (props: ListPageProps) => {
             onChange={handleCardTableChange}
           />
         );
-      case RandomView:
+      case RANDOM_VIEW:
         return (
           <RandomList
             rows={randomPool}
@@ -495,48 +565,37 @@ const ListPage = (props: ListPageProps) => {
     }
   };
 
+  /**
+   * The filters that are actually set, as chips above the table.
+   *
+   * This is the answer to "the input is no longer always visible": with no
+   * filter set the row does not render at all, which is what keeps the distance
+   * from the top nav to the first row at one 44px band.
+   */
+  const renderFilterChips = () => {
+    const activeFilters = filterColumns.filter((column) => filter[column.id]);
+    if (activeFilters.length === 0) return null;
+    return (
+      <div className="dbm-filter-chips">
+        {activeFilters.map(({ id: columnId, name }) => (
+          <Tag
+            key={columnId}
+            closable
+            onClose={() => setFilterValue(columnId, '')}
+          >
+            {`${name}: ${filter[columnId]}`}
+          </Tag>
+        ))}
+        <Button type="link" size="small" onClick={clearAllFilters}>
+          Clear all
+        </Button>
+      </div>
+    );
+  };
+
   return (
     <div className="dbm-list-page list-component">
-      <div className="dbm-table-filter">
-        <Row gutter={10}>
-          {[
-            ...filterCols(columns),
-            { id: 'createdAt', name: 'createdAt' },
-            { id: 'updatedAt', name: 'updatedAt' },
-          ].map((f) => (
-            <Col key={f.id} span={6}>
-              <Text>{f.name}</Text>
-              :
-              <Input
-                size="small"
-                value={filter[f.id]}
-                onChange={handleFilterChange(f.id)}
-              />
-            </Col>
-          ))}
-        </Row>
-      </div>
-      <Segmented
-        value={view}
-        options={[
-          {
-            label: 'Table View',
-            value: TableView,
-          },
-          {
-            label: 'Image View',
-            value: ImageView,
-          },
-          {
-            label: 'Random View',
-            value: RandomView,
-          },
-        ]}
-        onChange={(val) => {
-          setView(val + '');
-          debouncedUpdateUrl({ view: val });
-        }}
-      />
+      {renderFilterChips()}
       {renderTableViewOrImageView()}
     </div>
   );

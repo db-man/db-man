@@ -1,6 +1,6 @@
 import React from 'react';
 import { BrowserRouter } from 'react-router-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 
 import { LS_KEY_DBS_SCHEMA } from '../../constants';
 import DbTablePage from './DbTablePage';
@@ -33,6 +33,10 @@ jest.mock('@db-man/github', () => {
       getTableDataUrl = () =>
         'https://github.com/db-man/db.test/blob/main/dbs/iam/users.data.json';
       getTableDataPath = () => 'dbs/iam/users.data.json';
+      // SchemaPage's dbcfg link — reached only by the `schema` tab case below
+      getDbConfigPath = (db: string) => `dbs/${db}/dbcfg.json`;
+      getGitHubFullPath = (path: string) =>
+        `https://github.com/db-man/db.test/blob/main/${path}`;
     },
   };
 });
@@ -110,7 +114,7 @@ describe('DbTablePage', () => {
   it('renders the page component for a known action', async () => {
     renderPage({ dbName: 'iam', tableName: 'users', action: 'list' });
 
-    expect(screen.getByText('list iam/users')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'users' })).toBeInTheDocument();
     // The ListPage child mounted and fetched its rows through the PageContext
     await waitFor(() =>
       expect(mockGetTableRows).toHaveBeenCalledWith(
@@ -118,6 +122,45 @@ describe('DbTablePage', () => {
         'users',
         expect.anything(),
       ),
+    );
+  });
+
+  it('renders the five page actions as tabs, with the current one marked', () => {
+    renderPage({ dbName: 'iam', tableName: 'users', action: 'list' });
+
+    // Scoped to the band: the footer `NavBar` also links to `List`
+    const tabs = within(screen.getByRole('navigation'));
+    [
+      ['List', '/iam/users/list'],
+      ['Create', '/iam/users/create'],
+      ['Schema', '/iam/users/schema'],
+      ['Query', '/iam/users/query'],
+      ['Insights', '/iam/users/insights'],
+    ].forEach(([label, href]) => {
+      expect(tabs.getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        href,
+      );
+    });
+    expect(tabs.getByRole('link', { name: 'List' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(tabs.getByRole('link', { name: 'Schema' })).not.toHaveAttribute(
+      'aria-current',
+    );
+  });
+
+  it('marks the tab of the route action as current', () => {
+    renderPage({ dbName: 'iam', tableName: 'users', action: 'schema' });
+
+    const tabs = within(screen.getByRole('navigation'));
+    expect(tabs.getByRole('link', { name: 'Schema' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(tabs.getByRole('link', { name: 'List' })).not.toHaveAttribute(
+      'aria-current',
     );
   });
 

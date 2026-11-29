@@ -20,6 +20,18 @@ export default function PageLayout() {
   // `/_management/:dbName/create` has no `tableName`, so the params alone cannot
   // tell the sidebar which item is current; the route match can.
   const isCreateTablePage = Boolean(useMatch('/_management/:dbName/create'));
+  // On a table page the breadcrumb is part of `TableHeader`'s 44px band, so the
+  // separate one here would be a second band saying the same thing. Every other
+  // route keeps it.
+  //
+  // `/_views/:dbName/:viewName` and `/_management/:dbName/:tableName` have three
+  // segments too, so the pattern alone would match them; the leading `_` is the
+  // repo's marker for those reserved prefixes (`AppRoutes`), and no db is named
+  // `_…`.
+  const tableActionMatch = useMatch('/:dbName/:tableName/:action');
+  const isTablePage =
+    Boolean(tableActionMatch) &&
+    !(tableActionMatch?.params.dbName || '').startsWith('_');
   return (
     // The shell has to be viewport-tall: antd's `.ant-layout` only grows to its content, so without this the
     // sider ends where the page's content ends and the area below it is the bare body background.
@@ -35,18 +47,19 @@ export default function PageLayout() {
             <LeftSideMenu
               dbName={dbName}
               tableName={tableName}
-              action={action}
               viewName={viewName}
               isCreateTablePage={isCreateTablePage}
             />
           ) : null}
         </Sider>
         <Layout style={{ padding: '0 24px 24px' }}>
-          <BreadcrumbWrapper
-            dbName={dbName}
-            tableName={tableName}
-            action={action}
-          />
+          {!isTablePage && (
+            <BreadcrumbWrapper
+              dbName={dbName}
+              tableName={tableName}
+              action={action}
+            />
+          )}
           <Content
             style={{
               // padding: 24,

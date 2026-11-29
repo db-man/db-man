@@ -44,17 +44,22 @@ function Database() {
     <div>
       {!tableName && (
         <div>
-          <div className='dbm-create-table-action'>
-            <Button
-              type='primary'
-              icon={<PlusOutlined />}
-              onClick={() => navigate(`/_management/${dbName}/create`)}
-            >
-              Create Table
-            </Button>
-          </div>
           {tablesOfSelectedDb.length === 0 ? (
-            <p>This db has no tables yet.</p>
+            <>
+              {/* The one place this button still belongs: a db with nothing in
+                  it. Otherwise the sidebar's last item is the same action, and
+                  two buttons for it would compete for the eye. */}
+              <div className='dbm-create-table-action'>
+                <Button
+                  type='primary'
+                  icon={<PlusOutlined />}
+                  onClick={() => navigate(`/_management/${dbName}/create`)}
+                >
+                  Create Table
+                </Button>
+              </div>
+              <p>This db has no tables yet.</p>
+            </>
           ) : (
             <>
               List of tables in DB:

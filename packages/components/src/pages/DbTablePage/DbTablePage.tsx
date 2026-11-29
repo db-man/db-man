@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types, react/destructuring-assignment, max-len, no-console, react/no-unused-class-component-methods */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { GithubDbV2, types } from '@db-man/github';
 import { message } from 'antd';
@@ -9,6 +9,9 @@ import { getColumns, getPrimaryKey, getTablesByDbName } from '../../dbs';
 import * as constants from '../../constants';
 import PageContext from '../../contexts/page';
 import { actionToComponentMapping } from './pages';
+import TableHeader from './TableHeader';
+import { TABLE_VIEW } from './tableActions';
+import { updateUrl } from './ListPage/helpers';
 import NavBar from './NavBar';
 
 const { Provider } = PageContext;
@@ -41,6 +44,21 @@ const DbTablePage = (props: {
 
   const { dbName, tableName, action } = props;
 
+  // Which way the rows are presented. It is page state rather than `ListPage`
+  // state because the switch sits in the header band, one level above the page
+  // component; `ListPage` reads it back from the context.
+  const [view, setView] = useState(() => {
+    return new URL(window.location.href).searchParams.get('view') || TABLE_VIEW;
+  });
+
+  // `?view=` is what makes a shared link open the same presentation, so the
+  // write belongs to the same call as the state change. No debounce: a view
+  // switch is a click, not a keystroke.
+  const handleSetView = (nextView: string) => {
+    setView(nextView);
+    updateUrl({ view: nextView });
+  };
+
   useEffect(() => {
     getDbSchema();
 
@@ -64,6 +82,8 @@ const DbTablePage = (props: {
       tables: getTablesByDbName(dbName),
       // TODO: move this to app context
       githubDbV2: githubDbV2Ref.current,
+      view,
+      setView: handleSetView,
     };
   };
 
@@ -126,9 +146,7 @@ const DbTablePage = (props: {
     <Provider value={pageInfo()}>
       <div className="dbm-page">
         {contextHolder}
-        <h1 className="dbm-page-title">
-          {action} {dbName}/{tableName}
-        </h1>
+        <TableHeader />
         {/* Pass tableName down, so child component to rerender according to this props */}
         <PageComponent dbName={dbName || ''} tableName={tableName || ''} />
         <NavBar />

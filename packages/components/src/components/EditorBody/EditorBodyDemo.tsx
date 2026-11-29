@@ -104,6 +104,8 @@ const FormDemo = () => {
           primaryKey: 'userId',
           tables,
           githubDbV2: null,
+          view: 'table_view',
+          setView: () => {},
         }}
       >
         <EditorBody

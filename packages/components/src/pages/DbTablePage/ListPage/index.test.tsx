@@ -14,6 +14,7 @@ import { STRING, STRING_ARRAY } from '../../../constants';
 import PageContext, { PageContextType } from '../../../contexts/page';
 import { AppContext, AppContextProps } from '../../../contexts/AppContext';
 import DbColumn from '../../../types/DbColumn';
+import { IMAGE_VIEW, RANDOM_VIEW, TABLE_VIEW } from '../tableActions';
 import ListPage from './index';
 
 /**
@@ -54,6 +55,10 @@ const context: PageContextType = {
   primaryKey: 'userId',
   tables: [],
   githubDbV2: { getTableRows: mockGetTableRows } as unknown as GithubDbV2,
+  // The switch lives in `TableHeader` now, one level above this component, so
+  // the page only reads the value and the tests hand it over here.
+  view: TABLE_VIEW,
+  setView: jest.fn(),
 };
 
 const appContext = (tables: any[] = []): AppContextProps => ({
@@ -69,16 +74,18 @@ const ui = ({
   tableName = 'users',
   contextTableName = tableName,
   tables = [],
+  view = TABLE_VIEW,
 }: {
   cols?: DbColumn[];
   tableName?: string;
   contextTableName?: string;
   tables?: any[];
+  view?: string;
 } = {}) => (
   <BrowserRouter>
     <AppContext.Provider value={appContext(tables)}>
       <PageContext.Provider
-        value={{ ...context, columns: cols, tableName: contextTableName }}
+        value={{ ...context, columns: cols, tableName: contextTableName, view }}
       >
         <ListPage tableName={tableName} />
       </PageContext.Provider>
@@ -131,9 +138,16 @@ const TEN_CARDS = 10;
 const activePage = () =>
   document.querySelector('.ant-pagination-item-active')?.textContent;
 
-/** antd renders the Segmented control as `role="option"` items. */
-const switchView = (name: string) =>
-  fireEvent.click(screen.getByRole('option', { name }));
+/**
+ * Open a column's filter popover and return its input.
+ *
+ * The funnel is the button in the column header; the input it opens is the only
+ * text box on the page, but it does not exist until the popover opens.
+ */
+const openFilter = (column: string) => {
+  fireEvent.click(screen.getByRole('button', { name: `Filter ${column}` }));
+  return screen.getByPlaceholderText(`Filter ${column}`);
+};
 
 const pressKey = (key: string) => fireEvent.keyDown(window, { key });
 
@@ -146,8 +160,8 @@ const pressKey = (key: string) => fireEvent.keyDown(window, { key });
 const clearToasts = () => act(() => message.destroy());
 
 const clickColumnHeader = (name: string) => {
-  // The column title also shows up as a filter label above the table, so the
-  // header cell has to be picked by element, not by text.
+  // Picked by element: the header cell also holds the funnel button, and text
+  // queries would need to know how much of the cell is text.
   const header = Array.from(
     document.querySelectorAll('.ant-table-thead th'),
   ).find((th) => th.textContent === name);
@@ -226,7 +240,7 @@ describe('ListPage', () => {
     expect(await screen.findByText(/Invalid rows/i)).toBeInTheDocument();
   });
 
-  it('filters the displayed rows by the filter input', async () => {
+  it('filters the displayed rows by a column header filter', async () => {
     mockGetTableRows.mockResolvedValue({
       content: [row('123', 'David'), row('456', 'Ben')],
     });
@@ -234,10 +248,9 @@ describe('ListPage', () => {
     renderListPage();
     expect(await screen.findByText('Ben')).toBeInTheDocument();
 
-    // The first text box above the table is the "Name" filter
-    fireEvent.change(screen.getAllByRole('textbox')[0], {
-      target: { value: 'Dav' },
-    });
+    // The "Name" column header carries the funnel; the popover holds the input
+    const input = openFilter('Name');
+    fireEvent.change(input, { target: { value: 'Dav' } });
 
     await waitFor(() =>
       expect(screen.queryByText('Ben')).not.toBeInTheDocument(),
@@ -249,6 +262,43 @@ describe('ListPage', () => {
     expect(window.location.search).toContain(
       `filter=${encodeURIComponent(JSON.stringify({ name: 'Dav' }))}`,
     );
+  });
+
+  it('shows the set filters as chips above the table and clears them', async () => {
+    mockGetTableRows.mockResolvedValue({
+      content: [row('123', 'David'), row('456', 'Ben')],
+    });
+
+    // No filter, no chip row: this is what keeps the table flush under the band
+    const { container } = renderListPage();
+    expect(await screen.findByText('Ben')).toBeInTheDocument();
+    expect(container.querySelector('.dbm-filter-chips')).toBeNull();
+
+    fireEvent.change(openFilter('Name'), { target: { value: 'Dav' } });
+
+    expect(await screen.findByText('Name: Dav')).toBeInTheDocument();
+    expect(screen.queryByText('Ben')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+
+    expect(await screen.findByText('Ben')).toBeInTheDocument();
+    expect(container.querySelector('.dbm-filter-chips')).toBeNull();
+  });
+
+  it('marks the funnel of a column that has a filter set', async () => {
+    mockGetTableRows.mockResolvedValue({ content: [row('123', 'David')] });
+
+    renderListPage();
+    await screen.findByText('David');
+
+    const funnel = () =>
+      screen.getByRole('button', { name: 'Filter Name' });
+
+    expect(funnel()).not.toHaveClass('dbm-funnel-active');
+
+    fireEvent.change(openFilter('Name'), { target: { value: 'Dav' } });
+
+    expect(funnel()).toHaveClass('dbm-funnel-active');
   });
 
   it('sorts by the sorter read from the URL', async () => {
@@ -437,7 +487,7 @@ describe('ListPage', () => {
     expect(document.querySelector('.ant-table')).toBeNull();
   });
 
-  it('switches to the image view and paginates through the cards', async () => {
+  it('renders the image view and paginates through the cards', async () => {
     const imageColumns: DbColumn[] = [
       { id: 'userId', name: 'User ID', type: STRING, primary: true },
       {
@@ -454,15 +504,14 @@ describe('ListPage', () => {
       })),
     });
 
-    renderListPage({ cols: imageColumns });
-    await screen.findByText('u0');
+    renderListPage({ cols: imageColumns, view: IMAGE_VIEW });
 
-    switchView('Image View');
-
+    // Page size is the default 10, so only the first 10 cards are rendered
+    await waitFor(() =>
+      expect(document.querySelectorAll('.dbm-dd-image-link')).toHaveLength(10),
+    );
     expect(document.querySelector('.dbm-card-table')).not.toBeNull();
     expect(screen.queryByText('Total 1 items')).not.toBeInTheDocument();
-    // Page size is the default 10, so only the first 10 cards are rendered
-    expect(document.querySelectorAll('.dbm-dd-image-link')).toHaveLength(10);
 
     fireEvent.click(
       screen.getByTitle('Next Page').querySelector('button') as HTMLElement,
@@ -488,10 +537,7 @@ describe('ListPage', () => {
       content: [{ userId: key, photos: ['https://img.example.com/a.jpg'] }],
     });
 
-    renderListPage({ cols: imageColumns });
-    await screen.findByText(key);
-
-    switchView('Image View');
+    renderListPage({ cols: imageColumns, view: IMAGE_VIEW });
 
     // Without encoding, this href reads back as `userId=a` and the update page
     // opens no row at all.
@@ -504,26 +550,22 @@ describe('ListPage', () => {
   it('warns when the image view has no key column', async () => {
     mockGetTableRows.mockResolvedValue({ content: [row('1', 'David')] });
 
-    renderListPage();
-    await screen.findByText('David');
-
-    switchView('Image View');
+    renderListPage({ view: IMAGE_VIEW });
 
     expect(
       await screen.findByText(/Which column data to render the image list/i),
     ).toBeInTheDocument();
   });
 
-  it('renders no view at all when the URL asks for an unknown view', async () => {
+  it('renders no view at all when the context asks for an unknown view', async () => {
     let resolveRows: (value: unknown) => void = () => {};
     mockGetTableRows.mockReturnValue(
       new Promise((resolve) => {
         resolveRows = resolve;
       }),
     );
-    window.history.replaceState({}, '', '/?view=nonsense');
 
-    renderListPage();
+    renderListPage({ view: 'nonsense' });
 
     // Hold the response back, so the component is definitely still loading and
     // the view switch has not been reached yet
@@ -539,15 +581,15 @@ describe('ListPage', () => {
     expect(document.querySelector('.dbm-random-list')).toBeNull();
   });
 
-  it('switches to the random view and changes the page size', async () => {
+  it('renders the random view and changes the page size', async () => {
     mockGetTableRows.mockResolvedValue({
       content: manyRows.map(({ userId, name }) => row(userId, name)),
     });
 
-    renderListPage();
-    await screen.findByText('A');
-
-    switchView('Random View');
+    renderListPage({ view: RANDOM_VIEW });
+    await waitFor(() =>
+      expect(randomCardKeys()).toHaveLength(TEN_CARDS),
+    );
 
     expect(document.querySelector('.dbm-random-list')).not.toBeNull();
 
@@ -570,10 +612,7 @@ describe('ListPage', () => {
     const key = 'a&b';
     mockGetTableRows.mockResolvedValue({ content: [row(key, 'David')] });
 
-    renderListPage();
-    await screen.findByText('David');
-
-    switchView('Random View');
+    renderListPage({ view: RANDOM_VIEW });
 
     // One row, so there is exactly one `Update` link to look at. Without
     // encoding it would be `/iam/users/update?userId=a&b`, i.e. `userId=a`.
@@ -587,11 +626,11 @@ describe('ListPage', () => {
     mockGetTableRows.mockResolvedValue({
       content: manyRows.map(({ userId, name }) => row(userId, name)),
     });
-    // Seeding the URL the way an existing shared link would, without going
-    // through the Segmented control (whose own `view=` write is debounced)
+    // Seeding the URL the way an existing shared link would; the view itself
+    // comes from the context, because the switch lives above this component
     window.history.replaceState({}, '', '/?view=random_view&seed=fixed');
 
-    const { unmount } = renderListPage();
+    const { unmount } = renderListPage({ view: RANDOM_VIEW });
     await waitFor(() =>
       expect(randomCardKeys()).toHaveLength(TEN_CARDS),
     );
@@ -599,7 +638,7 @@ describe('ListPage', () => {
 
     unmount();
 
-    renderListPage();
+    renderListPage({ view: RANDOM_VIEW });
     await waitFor(() =>
       expect(randomCardKeys()).toHaveLength(TEN_CARDS),
     );
@@ -628,7 +667,7 @@ describe('ListPage', () => {
     });
     window.history.replaceState({}, '', '/?view=random_view&seed=other');
 
-    renderListPage();
+    renderListPage({ view: RANDOM_VIEW });
     await waitFor(() =>
       expect(randomCardKeys()).toHaveLength(TEN_CARDS),
     );
@@ -653,7 +692,7 @@ describe('ListPage', () => {
     });
     window.history.replaceState({}, '', '/?view=random_view&seed=fixed');
 
-    renderListPage();
+    renderListPage({ view: RANDOM_VIEW });
     await waitFor(() =>
       expect(randomCardKeys()).toHaveLength(TEN_CARDS),
     );
@@ -667,7 +706,7 @@ describe('ListPage', () => {
     });
     window.history.replaceState({}, '', '/?view=random_view&seed=fixed');
 
-    renderListPage();
+    renderListPage({ view: RANDOM_VIEW });
     await waitFor(() =>
       expect(randomCardKeys()).toHaveLength(TEN_CARDS),
     );
@@ -687,20 +726,22 @@ describe('ListPage', () => {
     await waitFor(() => expect(randomCardKeys()).not.toEqual(before));
   });
 
-  it('does not reshuffle on `r` typed into a filter input', async () => {
+  it('does not reshuffle on `r` typed into an input', async () => {
     mockGetTableRows.mockResolvedValue({
       content: manyRows.map(({ userId, name }) => row(userId, name)),
     });
     window.history.replaceState({}, '', '/?view=random_view&seed=fixed');
 
-    renderListPage();
+    renderListPage({ view: RANDOM_VIEW });
     await waitFor(() =>
       expect(randomCardKeys()).toHaveLength(TEN_CARDS),
     );
     const before = randomCardKeys();
 
-    // An `r` meant for the filter box must not reach the sample
-    screen.getAllByRole('textbox')[0].focus();
+    // An `r` meant for an input must not reach the sample. The random view has
+    // no table header, so its filter funnels are not mounted; the page-size
+    // select is the input that is there, and the guard is about any input.
+    screen.getByRole('combobox').focus();
     pressKey('r');
 
     expect(new URLSearchParams(window.location.search).get('seed')).toBe(
@@ -715,7 +756,7 @@ describe('ListPage', () => {
     });
     window.history.replaceState({}, '', '/?view=random_view&seed=fixed&page=2');
 
-    renderListPage();
+    renderListPage({ view: RANDOM_VIEW });
     await waitFor(() =>
       expect(randomCardKeys()).toHaveLength(TEN_CARDS),
     );
@@ -813,7 +854,8 @@ describe('ListPage', () => {
     renderListPage();
     await screen.findByText(/Total 12 items/i);
 
-    const filterInput = screen.getAllByRole('textbox')[0];
+    // The input only exists once its funnel is opened
+    const filterInput = openFilter('Name');
     filterInput.focus();
 
     pressKey('ArrowRight');

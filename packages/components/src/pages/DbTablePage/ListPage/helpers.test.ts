@@ -6,6 +6,7 @@ import {
   getColumnSortOrder,
   getFilteredData,
   getFilteredSortedData,
+  getFilterColumns,
   getInitialFilter,
   getInitialSorterFromUrl,
   getSortedData,
@@ -16,6 +17,38 @@ import {
 type Sorter = { columnKey: string; order: string };
 
 const resetUrl = () => window.history.pushState({}, '', '/');
+
+describe('getFilterColumns', () => {
+  const columns: DbColumn[] = [
+    { id: 'id', name: 'id', type: STRING },
+    { id: 'name', name: 'Name', type: STRING, 'ui:listPage:isFilter': true },
+    { id: 'tags', name: 'Tags', type: STRING_ARRAY },
+    {
+      id: 'note',
+      name: 'Note',
+      type: STRING,
+      'ui:listPage:isFilter': true,
+    },
+  ];
+
+  it('is the filterable columns plus the two common fields', () => {
+    // One definition for the funnels and for the filtering: a column that is not
+    // in this list gets no funnel, and a funnel on a column outside it would
+    // never filter anything.
+    expect(getFilterColumns(columns).map(({ id }) => id)).toEqual([
+      'name',
+      'note',
+      'createdAt',
+      'updatedAt',
+    ]);
+  });
+
+  it('leaves the input array alone', () => {
+    const before = columns.slice();
+    getFilterColumns(columns);
+    expect(columns).toEqual(before);
+  });
+});
 
 describe('getFilteredData', () => {
   const originalRows = [

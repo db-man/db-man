@@ -54,20 +54,7 @@ const renderAt = (path: string) =>
     </AppContext.Provider>
   );
 
-// Every table SubMenu carries `UserOutlined`, whose `aria-label="user"` joins
-// the accessible name, so `users` is announced as `user users` and an exact
-// name match finds nothing. Locate by `textContent` instead, and use
-// `aria-expanded` to tell a SubMenu title apart from a plain item.
-const submenuTitle = (label: string) =>
-  screen
-    .getAllByRole('menuitem')
-    .find(
-      (e) => e.getAttribute('aria-expanded') !== null && e.textContent === label
-    )!;
-
-// The state classes live on the `li` that wraps the entry — for a SubMenu the
-// `menuitem` is the title `div` inside that `li`, and no ARIA attribute reports
-// "this group is current" (plan §1).
+// The state classes live on the `li` that wraps the entry.
 const menuItemLi = (el: HTMLElement) => {
   // eslint-disable-next-line testing-library/no-node-access
   return el.closest('li') as HTMLElement;
@@ -106,16 +93,22 @@ describe('AppRoutes', () => {
     renderAt('/iam');
 
     expect(screen.getByText(/List of tables in DB/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'users' })).toBeInTheDocument();
+    // Two entries: this page's list and the sidebar's — both go to the rows
+    screen.getAllByRole('link', { name: 'users' }).forEach((link) => {
+      expect(link).toHaveAttribute('href', '/iam/users/list');
+    });
   });
 
-  it('offers Create Table on the db landing page', () => {
+  it('keeps Create Table off the db landing page when the db has tables', () => {
     renderAt('/iam');
 
-    // The button carries `PlusOutlined`, whose aria-label joins the accessible
-    // name, so the matcher is a regex (docs/plans/2026-11-18-create-entry-placement.md §4.2).
+    // Two buttons for one rare action would compete with the table list; the
+    // sidebar's last item is where it lives now
     expect(
-      screen.getByRole('button', { name: /Create Table/ })
+      screen.queryByRole('button', { name: /Create Table/ })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('menuitem', { name: /Create Table/ })
     ).toBeInTheDocument();
   });
 
@@ -129,37 +122,26 @@ describe('AppRoutes', () => {
     ).toHaveClass('ant-menu-item-selected');
   });
 
-  it('opens and highlights the table group when its content link is clicked', async () => {
-    // `/iam` → `/iam/users` only changes route params of the same matched
-    // route, so `PageLayout` and the sidebar are not remounted and cannot
-    // recompute a mount-time snapshot. This is the reported bug end to end.
+  it('highlights the table entry when its content link is clicked', async () => {
+    // `/iam` → `/iam/users/list` only changes route params of the same matched
+    // route, so `PageLayout` and the sidebar are not remounted. The table entry
+    // is a plain item now: one click reaches the rows, with nothing to expand.
     renderAt('/iam');
 
-    fireEvent.click(screen.getByRole('link', { name: 'users' }));
+    // The sidebar renders before the content, so its entry is the first match
+    fireEvent.click(screen.getAllByRole('link', { name: 'users' })[0]);
 
-    // The click lands on `/iam/users`, which has no action, so `Table.tsx`
-    // redirects to the list. The transfer screen that used to be here is gone.
-    expect(
-      screen.queryByText(/List of actions in table/i)
-    ).not.toBeInTheDocument();
     expect(await screen.findByText('DB TABLE PAGE STUB')).toBeInTheDocument();
-    // waiting on the link rather than on a class: "the user can see it" is the
-    // observable, and rc-menu registers paths in an effect after the render
     expect(
-      await screen.findByRole('link', { name: 'List' })
-    ).toBeInTheDocument();
-    expect(submenuTitle('users')).toHaveAttribute('aria-expanded', 'true');
-    expect(menuItemLi(submenuTitle('users'))).toHaveClass(
-      'ant-menu-submenu-selected'
-    );
+      menuItemLi(screen.getByRole('link', { name: 'users' }))
+    ).toHaveClass('ant-menu-item-selected');
   });
 
-  it('opens and highlights the table group on a direct load of /:dbName/:tableName', () => {
+  it('highlights the table entry on a direct load of /:dbName/:tableName', () => {
     renderAt('/iam/users');
 
-    expect(submenuTitle('users')).toHaveAttribute('aria-expanded', 'true');
-    expect(menuItemLi(submenuTitle('users'))).toHaveClass(
-      'ant-menu-submenu-selected'
-    );
+    expect(
+      menuItemLi(screen.getByRole('link', { name: 'users' }))
+    ).toHaveClass('ant-menu-item-selected');
   });
 });

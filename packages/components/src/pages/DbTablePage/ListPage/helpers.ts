@@ -52,6 +52,20 @@ export const filterCols = (columns: DbColumn[]): DbColumn[] =>
   columns.filter((col) => col['ui:listPage:isFilter']);
 
 /**
+ * Every column a filter can be set on: the ones the schema marks as filterable,
+ * plus the two fields every row carries.
+ *
+ * One definition, three callers — the funnel in each column header, the filter
+ * object seeded at mount, and the filtering itself. Two hand-written copies is
+ * how a funnel ends up on a column the filter ignores.
+ */
+export const getFilterColumns = (columns: DbColumn[]): DbColumn[] => [
+  ...filterCols(columns),
+  { id: 'createdAt', name: 'createdAt', type: constants.STRING },
+  { id: 'updatedAt', name: 'updatedAt', type: constants.STRING },
+];
+
+/**
  * Filter the data by filterKeyVals
  * @returns {RowType[]}
  */
@@ -61,17 +75,7 @@ export const getFilteredData = (
   originalRows: RowType[]
 ) => {
   // The table columns definitions, but only the col which is filterable
-  const filterColumns = filterCols(columns);
-  filterColumns.push({
-    id: 'createdAt',
-    name: 'createdAt',
-    type: constants.STRING,
-  });
-  filterColumns.push({
-    id: 'updatedAt',
-    name: 'updatedAt',
-    type: constants.STRING,
-  });
+  const filterColumns = getFilterColumns(columns);
   // If every filter val is not set, return the original data
   if (
     filterColumns

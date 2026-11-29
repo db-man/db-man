@@ -53,12 +53,15 @@ const renderAt = (path: string) =>
   );
 
 describe('Database', () => {
-  it('navigates to the create-table page of the current db', () => {
+  it('offers no Create Table button when the db already has tables', () => {
     renderAt('/iam');
 
-    fireEvent.click(screen.getByRole('button', { name: /Create Table/ }));
-
-    expect(screen.getByText('CREATE TABLE TARGET')).toBeInTheDocument();
+    // The sidebar's last item is the same action now (D5), and two buttons for
+    // one rare action would compete with the table list for the eye
+    expect(
+      screen.queryByRole('button', { name: /Create Table/ })
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/List of tables in DB/i)).toBeInTheDocument();
   });
 
   it('links a table straight to its rows instead of to the redirecting URL', () => {
@@ -78,5 +81,9 @@ describe('Database', () => {
       screen.getByRole('button', { name: /Create Table/ })
     ).toBeInTheDocument();
     expect(screen.queryByText(/List of tables in DB/i)).not.toBeInTheDocument();
+
+    // …and it goes where it says it does
+    fireEvent.click(screen.getByRole('button', { name: /Create Table/ }));
+    expect(screen.getByText('CREATE TABLE TARGET')).toBeInTheDocument();
   });
 });

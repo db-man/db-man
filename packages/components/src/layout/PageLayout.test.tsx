@@ -47,7 +47,14 @@ const renderShell = (
       <AppContext.Provider value={appContextValue}>
         <MemoryRouter initialEntries={initialEntries}>
           <Routes>
-            <Route path='/:dbName' element={<PageLayout />} />
+            <Route path='/:dbName' element={<PageLayout />}>
+              {/* A table route: `PageLayout` is the parent, so a child stands in
+                  for `DbTablePage` and the layout is exercised as routed. */}
+              <Route
+                path=':tableName/:action'
+                element={<div>TABLE PAGE BODY</div>}
+              />
+            </Route>
           </Routes>
         </MemoryRouter>
       </AppContext.Provider>
@@ -129,5 +136,21 @@ describe('PageLayout shell', () => {
     expect(
       screen.getByRole('link', { name: 'Create Table' })
     ).toBeInTheDocument();
+  });
+
+  it('keeps its breadcrumb on a db page', () => {
+    renderShell(['/iam']);
+
+    // antd's `Breadcrumb` renders `<nav>`, i.e. the implicit `navigation` role
+    expect(screen.getByRole('navigation')).toBeInTheDocument();
+  });
+
+  it('leaves the breadcrumb to the table page band on a table route', () => {
+    renderShell(['/iam/users/list']);
+
+    expect(screen.getByText('TABLE PAGE BODY')).toBeInTheDocument();
+    // `TableHeader` renders crumb + title + tabs as one 44px band; a second
+    // breadcrumb above it would be a second band saying the same thing
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 });
