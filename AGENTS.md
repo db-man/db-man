@@ -22,6 +22,12 @@ Monorepo on npm workspaces (`packages/*`); lerna 8 and nx 20 are available for v
 Docs: `DEVELOP.md` (workflow), `DOC.md` (how to create a database), `TODO.md`, `CHANGELOG.md`,
 `docs/plans/` (plans — see Boundaries).
 
+The portal's table page is deliberately "data first" — see
+`docs/plans/2026-11-19-query-first-table-page.md`: one 44px band (`TableHeader`: crumb, table name,
+tabs for the five actions, view switch), one flat sidebar entry per table linking straight to its rows,
+filters on the column headers. Schema work (`Create Table`) is last in the sidebar and only on the db
+page when the db is empty.
+
 ## Commands
 
 Setup — order matters, `@db-man/components` depends on the built `@db-man/github`:
@@ -109,9 +115,10 @@ upgrade workflow.
   builds `debounce(updateUrl, 500)` at module scope. Rather than mixing `jest.useFakeTimers()` with
   RTL's `waitFor`, mock the delay: `jest.mock('lodash.debounce', () => (fn) => jest.requireActual('lodash.debounce')(fn, 20))`.
   The real `updateUrl` and the real `window.location` stay in play, so tests can assert on the URL.
-- **Scope `getByText` to the element when a label is repeated.** On `ListPage` the text `Name` is both
-  a column header and a filter label, so `getByText('Name')` throws "found multiple elements". Pick
-  column headers out of `.ant-table-thead th` by element instead.
+- **Pick column headers by element, not by text.** `th.textContent` is the plain name (the funnel is an
+  icon button with no text), but the same word also appears in row cells and in the filter chips, so
+  `getByText('Name')` throws "found multiple elements". Query `.ant-table-thead th` and match on
+  `textContent`. The funnel itself is reachable as `getByRole('button', { name: 'Filter Name' })`.
 - **`ListPage` fetches twice on mount.** Both `useEffect` blocks in it (`deps: []` and
   `deps: [props.tableName]`) call `getData`, so every mount issues the same request twice. Not a
   correctness bug, but it doubles the request count. `docs/plans/2026-10-07-components-ut-coverage.md`
@@ -126,6 +133,15 @@ upgrade workflow.
   `.ant-table-measure-row` (`aria-hidden`, zero height), so indexing `tbody tr` is off by one and
   "expect N rows" fails at N+1. Query `tr.ant-table-row` instead. Related: `react-simple-code-editor`
   renders a contenteditable `div.npm__react-simple-code-editor__textarea`, not a `textarea`.
+- **A filter lives inside the column header now, so a click there must not sort.** antd puts the
+  sorter's `onClick` on the whole `<th>`; the funnel button and its popover both `stopPropagation`, and
+  both are needed (React portals still bubble through the React tree). Widen the filterable set through
+  `helpers.getFilterColumns` only — a hand-written second list is how a funnel appears on a column the
+  filtering ignores.
+- **The list's presentation mode (`table` / `image` / `random`) is `PageContext.view`, not `ListPage`
+  state.** The switch renders in `TableHeader`, one level above the page component, so `ListPage` reads
+  the value and `DbTablePage` owns it (and writes `?view=`). Tests render `ListPage` with `view` in the
+  context object; seeding the URL in a `ListPage` test would not reach it.
 - **Compare primary key values with `utils.isSamePrimaryKey`, never `===`.** A `NUMBER` primary
   key is the JSON number `1` in the data file but the string `'1'` in a URL query or a form field,
   so `1 === '1'` is false and the row is silently not found. Five call sites had this bug; the fix
