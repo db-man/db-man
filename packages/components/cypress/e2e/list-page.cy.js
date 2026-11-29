@@ -34,7 +34,7 @@ describe('DB Table: ListPage Test', () => {
     cy.visit('http://localhost:3000/iam/users/list');
     cy.get('.ant-segmented-item-selected > .ant-segmented-item-label').should(
       'have.text',
-      'Table View'
+      'Table'
     );
   });
 
@@ -42,7 +42,7 @@ describe('DB Table: ListPage Test', () => {
     cy.visit('http://localhost:3000/iam/roles/list');
     cy.get('.ant-segmented-item-selected > .ant-segmented-item-label').should(
       'have.text',
-      'Table View'
+      'Table'
     );
   });
 });
