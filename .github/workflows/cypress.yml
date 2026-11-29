@@ -1,5 +1,7 @@
 name: Cypress Tests
-on: [push]
+on:
+  push:
+  workflow_dispatch:
 jobs:
   cypress-run:
     runs-on: ubuntu-latest
@@ -13,10 +15,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.E2E_APP_CLIENT_ID }}
+          private-key: ${{ secrets.E2E_APP_PRIVATE_KEY }}
+          owner: db-man
+          repositories: split-table-db
+
       - name: Setup
         run: |
           npm i
           npm run build -w packages/github
+
       - name: Cypress run
         # Uses the official Cypress GitHub action https://github.com/cypress-io/github-action
         uses: cypress-io/github-action@v7
@@ -34,6 +47,15 @@ jobs:
           # For recording and parallelization to work you must set your CYPRESS_RECORD_KEY
           # in GitHub repo → Settings → Secrets → Actions
           # CYPRESS_RECORD_KEY: ${{ secrets.CYPRESS_RECORD_KEY }}
-          # Creating a token https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CYPRESS_DBM_GH_TOKEN: ${{ secrets.DBM_GH_TOKEN }}
+          # The App installation token has contents:read on db-man/split-table-db,
+          # which is all the e2e specs need (they only read dbs.json + dbcfg.json).
+          CYPRESS_DBM_GH_TOKEN: ${{ steps.app-token.outputs.token }}
+
+      - name: Upload Cypress screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-screenshots-${{ matrix.containers }}
+          path: packages/components/cypress/screenshots
+          if-no-files-found: ignore
