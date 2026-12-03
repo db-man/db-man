@@ -826,23 +826,6 @@ describe('GithubDbV2', () => {
     });
   });
 
-  describe('getDbTablesSchema', () => {
-    it('should return the content of dbcfg.json', async () => {
-      const dbCfg = { name: 'iam', description: 'iam db', tables: [] };
-      mockGithub.getFileContentAndSha.mockResolvedValueOnce({
-        content: dbCfg,
-        sha: 'cfg-sha',
-      });
-
-      const res = await gd.getDbTablesSchema('iam');
-
-      expect(mockGithub.getFileContentAndSha).toHaveBeenCalledWith(
-        'dbs/iam/dbcfg.json',
-      );
-      expect(res).toEqual(dbCfg);
-    });
-  });
-
   describe('getDbTablesSchemaV2', () => {
     it('should return the parsed object together with the sha', async () => {
       const dbCfg = { name: 'iam', description: 'iam db', tables: [] };

@@ -472,13 +472,6 @@ export default class GithubDbV2 {
     });
   }
 
-  async getDbTablesSchema(dbName: string) {
-    const { content } = await this.githubV2.getFileContentAndSha(
-      this.getDbConfigPath(dbName),
-    );
-    return content;
-  }
-
   // Get one db schema from dbcfg.json
   async getDbTablesSchemaV2(dbName: string) {
     const { content, sha } = await this.githubV2.getFileRawContent(

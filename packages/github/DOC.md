@@ -47,7 +47,7 @@ Data access:
 | --- | --- | --- |
 | `getTableRows` | same name | Unchanged. |
 | `getTableInsights` | same name | Unchanged. |
-| `getDbTablesSchemaAsync` | `getDbTablesSchema` | `Async` suffix dropped. |
+| `getDbTablesSchemaAsync` | *removed* | Deleted from V2 (2026-12-03): its last consumer (`@db-man/components`) moved to `getDbTablesSchemaV2`, and an external-usage check found none. Use `getDbTablesSchemaV2` — it returns the parsed object **and** the `sha`, which the removed method never provided. |
 | `getDbTablesSchemaV2Async` | `getDbTablesSchemaV2` | `Async` suffix dropped. (The thrown message still says `getDbTablesSchemaV2Async` — kept because a test pins it.) |
 | `getDbViewScriptFileContentAndSha` | same name | Unchanged. |
 | `getTableSchema` / `isLargeTable` | same name | Unchanged. |
